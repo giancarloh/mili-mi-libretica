@@ -33,9 +33,19 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Install & Build
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Quality & security gates (NFR-15)
         run: |
-          npm ci
+          npm audit --omit=dev --audit-level=high
+          npm run lint
+          npm run format:check
+          npm run typecheck
+          npm test
+
+      - name: Build & bundle budget check (NFR-01)
+        run: |
           npm run build
           npm run audit:bundle
 
@@ -52,6 +62,8 @@ jobs:
 
       - name: Deploy immutable dist/ to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
+        env:
+          CF_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'mili-mi-libretica' }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -60,8 +72,10 @@ jobs:
             --project-name=${{ vars.CF_PAGES_PROJECT || 'mili-mi-libretica' }}
             --branch=${{ inputs.environment == 'production' && 'main' || 'preview' }}
 
-      - name: Smoke check /health.json
-        if: vars.MILI_PUBLIC_URL != ''
+      - name: Smoke check /health.json and security headers (production only)
+        if: inputs.environment == 'production' && vars.MILI_PUBLIC_URL != ''
+        env:
+          PUBLIC_URL: ${{ vars.MILI_PUBLIC_URL }}
         run: |
-          curl -fsSL "${{ vars.MILI_PUBLIC_URL }}/health.json" | grep -q '"status":"ok"'
-          curl -fsSI "${{ vars.MILI_PUBLIC_URL }}/" | grep -qi 'content-security-policy'
+          curl -fsSL "${PUBLIC_URL}/health.json" | grep -q '"status":"ok"'
+          curl -fsSI "${PUBLIC_URL}/" | grep -qi 'content-security-policy'

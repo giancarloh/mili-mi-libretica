@@ -1,4 +1,4 @@
-import { addDaysISO, type CicloInfo } from '../domain/cycles';
+import { addDaysISO, resolveFixedDueDatesInCycle, type CicloInfo } from '../domain/cycles';
 import type { MetodoPago, Moneda } from '../domain/models';
 import { convertUsdToVesCentavos, convertVesToUsdCentavos } from '../domain/money';
 import type { MiliDB } from '../infrastructure/db';
@@ -42,9 +42,9 @@ function toRef(
   moneda: Moneda,
   monedaRef: Moneda,
   fallbackTasaEscala4: number | null,
-): number {
+): number | null {
   if (moneda === monedaRef) return centavos;
-  if (!fallbackTasaEscala4) return 0;
+  if (!fallbackTasaEscala4) return null;
   return monedaRef === 'USD'
     ? convertVesToUsdCentavos(centavos, fallbackTasaEscala4)
     : convertUsdToVesCentavos(centavos, fallbackTasaEscala4);
@@ -99,30 +99,31 @@ export async function getCicloResumen(
     if (inst.estado !== 'POR_CONFIRMAR') continue;
     const f = fijoMap.get(inst.gasto_fijo_id);
     if (!f) continue;
-    pendientes += toRef(f.monto_estimado_centavos, f.moneda_estimada, monedaRef, fallbackTasa);
+    pendientes += toRef(f.monto_estimado_centavos, f.moneda_estimada, monedaRef, fallbackTasa) ?? 0;
   }
   for (const c of cuotas) {
-    pendientes += toRef(c.monto_centavos, c.moneda_anclaje, monedaRef, fallbackTasa);
+    pendientes += toRef(c.monto_centavos, c.moneda_anclaje, monedaRef, fallbackTasa) ?? 0;
   }
 
-  const topes: TopeResumenItem[] = topesRaw
-    .filter((t) => t.tope_centavos > 0)
-    .map((t) => {
-      const topeEnRef = toRef(t.tope_centavos, t.moneda_referencia, monedaRef, fallbackTasa);
-      const gastado = catTotals.get(t.categoria_id) ?? 0;
-      const pct = topeEnRef > 0 ? Math.round((gastado / topeEnRef) * 1000) / 10 : 0;
-      const estado: EstadoTope =
-        gastado > topeEnRef ? 'EXCEDIDO' : pct >= 80 ? 'CERCA_LIMITE' : 'AL_DIA';
-      return {
-        categoria_id: t.categoria_id,
-        nombre: catName.get(t.categoria_id) ?? 'Categoría',
-        gastado_centavos: gastado,
-        tope_centavos: topeEnRef,
-        porcentaje: pct,
-        estado,
-      };
-    })
-    .sort((a, b) => b.porcentaje - a.porcentaje);
+  const topes: TopeResumenItem[] = [];
+  for (const t of topesRaw) {
+    if (t.tope_centavos <= 0) continue;
+    const topeEnRef = toRef(t.tope_centavos, t.moneda_referencia, monedaRef, fallbackTasa);
+    if (topeEnRef === null || topeEnRef <= 0) continue; // Avoid false EXCEDIDO when rate missing
+    const gastado = catTotals.get(t.categoria_id) ?? 0;
+    const pct = Math.round((gastado / topeEnRef) * 1000) / 10;
+    const estado: EstadoTope =
+      gastado > topeEnRef ? 'EXCEDIDO' : pct >= 80 ? 'CERCA_LIMITE' : 'AL_DIA';
+    topes.push({
+      categoria_id: t.categoria_id,
+      nombre: catName.get(t.categoria_id) ?? 'Categoría',
+      gastado_centavos: gastado,
+      tope_centavos: topeEnRef,
+      porcentaje: pct,
+      estado,
+    });
+  }
+  topes.sort((a, b) => b.porcentaje - a.porcentaje);
 
   const porCategoria = [...catTotals.entries()]
     .map(([categoria_id, centavos]) => ({
@@ -224,7 +225,7 @@ export async function getAlertasVencimiento(
 ): Promise<{ vencidos: AlertaItem[]; proximos: AlertaItem[] }> {
   const horizon = addDaysISO(todayISO, Math.max(0, diasAviso));
   const [instancias, fijos, cuotas, compras, deudas] = await Promise.all([
-    db.instancias_gastos_fijos.filter((i) => i.estado === 'POR_CONFIRMAR').toArray(),
+    db.instancias_gastos_fijos.toArray(),
     db.gastos_fijos.toArray(),
     db.cuotas.filter((c) => c.estado === 'PENDIENTE').toArray(),
     db.compras_cuotas.toArray(),
@@ -233,9 +234,13 @@ export async function getAlertasVencimiento(
 
   const fijoMap = new Map(fijos.map((f) => [f.id, f]));
   const compraMap = new Map(compras.map((c) => [c.id, c]));
+  const existingFijoDates = new Set(
+    instancias.map((i) => `${i.gasto_fijo_id}::${i.fecha_vencimiento}`),
+  );
 
   const all: AlertaItem[] = [];
   for (const inst of instancias) {
+    if (inst.estado !== 'POR_CONFIRMAR') continue;
     const f = fijoMap.get(inst.gasto_fijo_id);
     if (!f) continue;
     all.push({
@@ -247,6 +252,30 @@ export async function getAlertasVencimiento(
       moneda: f.moneda_estimada,
     });
   }
+
+  // Project active fixed expenses across [todayISO, horizon] even if next cycle wasn't visited yet
+  const windowCiclo: CicloInfo = {
+    clave: 'alert-window',
+    inicio: todayISO,
+    fin: horizon,
+    etiqueta: '',
+  };
+  for (const f of fijos) {
+    if (!f.activo) continue;
+    const upcomingDates = resolveFixedDueDatesInCycle(windowCiclo, f.dia_vencimiento, f.frecuencia);
+    for (const dateISO of upcomingDates) {
+      if (existingFijoDates.has(`${f.id}::${dateISO}`)) continue;
+      all.push({
+        id: `proj-${f.id}-${dateISO}`,
+        tipo: 'GASTO_FIJO',
+        titulo: f.concepto,
+        fecha_vencimiento: dateISO,
+        monto_centavos: f.monto_estimado_centavos,
+        moneda: f.moneda_estimada,
+      });
+    }
+  }
+
   for (const c of cuotas) {
     const compra = compraMap.get(c.compra_cuotas_id);
     all.push({

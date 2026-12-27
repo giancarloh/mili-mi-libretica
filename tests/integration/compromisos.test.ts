@@ -203,4 +203,35 @@ describe('compromisos, resumen & RD-03..RD-06', () => {
     expect(alertas.vencidos).toHaveLength(1);
     expect(alertas.proximos).toHaveLength(1);
   });
+
+  it('generates both occurrences of a QUINCENAL fixed expense in a monthly cycle and alerts across month boundaries', async () => {
+    const fijo = await createGastoFijo(db, {
+      concepto: 'Mercado quincenal',
+      categoria_id: 'cat-mercado',
+      dia_vencimiento: 10,
+      frecuencia: 'QUINCENAL',
+      monto_estimado_centavos: 5000,
+      moneda_estimada: 'USD',
+      metodo_pago_sugerido: 'PAGO_MOVIL',
+    });
+    const febMonthly = getCycleForDate('2027-02-15', 'MENSUAL_CALENDARIO', 1);
+    await ensureInstanciasFijosForCiclo(db, febMonthly);
+    const insts = await db.instancias_gastos_fijos.where('gasto_fijo_id').equals(fijo.id).toArray();
+    expect(insts.map((i) => i.fecha_vencimiento).sort()).toEqual(['2027-02-10', '2027-02-25']);
+
+    // Cross-month upcoming alert (Dec 30 looking 3 days ahead to Jan 1)
+    await createGastoFijo(db, {
+      concepto: 'Alquiler',
+      categoria_id: 'cat-servicios',
+      dia_vencimiento: 1,
+      frecuencia: 'MENSUAL',
+      monto_estimado_centavos: 10000,
+      moneda_estimada: 'USD',
+      metodo_pago_sugerido: 'EFECTIVO_USD',
+    });
+    const alertas = await getAlertasVencimiento(db, '2026-12-30', 3);
+    expect(
+      alertas.proximos.some((a) => a.titulo === 'Alquiler' && a.fecha_vencimiento === '2027-01-01'),
+    ).toBe(true);
+  });
 });

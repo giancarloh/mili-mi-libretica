@@ -35,8 +35,11 @@ export function CuotaSheet({
   const [tipoTasa, setTipoTasa] = useState<TipoTasa>(defaultTipoTasa);
   const [error, setError] = useState<string | null>(null);
 
+  const [saving, setSaving] = useState(false);
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     const total = parseMontoInputEsVE(totalRaw);
     const inicial = parseMontoCeroOPositivoEsVE(inicialRaw);
     if (!total) {
@@ -47,10 +50,14 @@ export function CuotaSheet({
       setError('Ingresa una inicial válida (0 o mayor).');
       return;
     }
+    setSaving(true);
     try {
+      const validCat = gastoCats.some((c) => c.id === categoriaId)
+        ? categoriaId
+        : (gastoCats[0]?.id ?? 'cat-deudas-cuotas');
       await createCompraEnCuotas(database, {
         concepto,
-        categoria_id: categoriaId || gastoCats[0]?.id || 'cat-deudas-cuotas',
+        categoria_id: validCat,
         fecha_compra: fecha,
         moneda_anclaje: moneda,
         monto_total_centavos: total,
@@ -67,11 +74,13 @@ export function CuotaSheet({
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear el plan.');
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
-    <Sheet open={open} title="Nueva compra en cuotas" onClose={onClose}>
+    <Sheet open={open} title="Nueva compra en cuotas" onClose={onClose} dismissOnBackdrop={false}>
       <form className="form-stack" onSubmit={handleSubmit} noValidate>
         <div className="field">
           <label htmlFor="cuota-concepto" className="field-label">
@@ -85,7 +94,7 @@ export function CuotaSheet({
             placeholder="Ej. Zapatos Cashea"
             value={concepto}
             onChange={(e) => setConcepto(e.target.value)}
-            autoFocus
+            data-autofocus
           />
         </div>
         <div className="grid-2">
@@ -196,7 +205,9 @@ export function CuotaSheet({
             <select
               id="cuota-cat"
               className="select"
-              value={categoriaId}
+              value={
+                gastoCats.some((c) => c.id === categoriaId) ? categoriaId : (gastoCats[0]?.id ?? '')
+              }
               onChange={(e) => setCategoriaId(e.target.value)}
             >
               {gastoCats.map((c) => (
@@ -212,8 +223,8 @@ export function CuotaSheet({
             {error}
           </p>
         )}
-        <button type="submit" className="btn btn-primary btn-block">
-          Crear plan de cuotas
+        <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
+          {saving ? 'Creando...' : 'Crear plan de cuotas'}
         </button>
       </form>
     </Sheet>

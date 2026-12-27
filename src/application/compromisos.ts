@@ -80,12 +80,14 @@ export async function toggleGastoFijoActivo(
 
 export async function deleteGastoFijo(db: MiliDB, id: string): Promise<void> {
   await db.transaction('rw', db.gastos_fijos, db.instancias_gastos_fijos, async () => {
-    const pendientes = await db.instancias_gastos_fijos
-      .where('gasto_fijo_id')
-      .equals(id)
-      .filter((i) => i.estado === 'POR_CONFIRMAR')
-      .primaryKeys();
-    await db.instancias_gastos_fijos.bulkDelete(pendientes);
+    const allInst = await db.instancias_gastos_fijos.where('gasto_fijo_id').equals(id).toArray();
+    const hasHistory = allInst.some((i) => i.estado !== 'POR_CONFIRMAR');
+    if (hasHistory) {
+      throw new Error(
+        'Este gasto fijo tiene historial pagado u omitido. Desactívalo en lugar de eliminarlo para conservar los respaldos íntegros.',
+      );
+    }
+    await db.instancias_gastos_fijos.bulkDelete(allInst.map((i) => i.id));
     await db.gastos_fijos.delete(id);
   });
 }
@@ -94,30 +96,30 @@ export async function ensureInstanciasFijosForCiclo(db: MiliDB, ciclo: CicloInfo
   const activos = await db.gastos_fijos.filter((f) => f.activo).toArray();
   for (const fijo of activos) {
     const dates = resolveFixedDueDatesInCycle(ciclo, fijo.dia_vencimiento, fijo.frecuencia);
-    if (dates.length === 0) continue;
-    const dueDate = dates[0]!;
-    try {
-      await db.transaction('rw', db.instancias_gastos_fijos, async () => {
-        const exists = await db.instancias_gastos_fijos
-          .where('[gasto_fijo_id+ciclo_clave]')
-          .equals([fijo.id, ciclo.clave])
-          .first();
-        if (!exists) {
-          await db.instancias_gastos_fijos.add({
-            id: generateId(),
-            gasto_fijo_id: fijo.id,
-            ciclo_clave: ciclo.clave,
-            fecha_vencimiento: dueDate,
-            estado: 'POR_CONFIRMAR',
-            movimiento_id: null,
-          });
+    for (const dueDate of dates) {
+      try {
+        await db.transaction('rw', db.instancias_gastos_fijos, async () => {
+          const exists = await db.instancias_gastos_fijos
+            .where('[gasto_fijo_id+fecha_vencimiento]')
+            .equals([fijo.id, dueDate])
+            .first();
+          if (!exists) {
+            await db.instancias_gastos_fijos.add({
+              id: generateId(),
+              gasto_fijo_id: fijo.id,
+              ciclo_clave: ciclo.clave,
+              fecha_vencimiento: dueDate,
+              estado: 'POR_CONFIRMAR',
+              movimiento_id: null,
+            });
+          }
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === 'ConstraintError') {
+          continue; // Concurrent generation hit compound unique index — idempotent!
         }
-      });
-    } catch (err) {
-      if (err instanceof Error && err.name === 'ConstraintError') {
-        continue; // Concurrent generation hit compound unique index — idempotent!
+        throw err;
       }
-      throw err;
     }
   }
 }

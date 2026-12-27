@@ -31,7 +31,7 @@ describe('MiliDB IndexedDB schema & seed (ADR-002)', () => {
     expect(new Set(cats.map((c) => c.id)).size).toBe(cats.length);
   });
 
-  it('enforces compound unique constraint on instancias_gastos_fijos [gasto_fijo_id+ciclo_clave]', async () => {
+  it('enforces compound unique constraint on instancias_gastos_fijos [gasto_fijo_id+fecha_vencimiento]', async () => {
     await db.instancias_gastos_fijos.add({
       id: 'i-1',
       gasto_fijo_id: 'f-1',

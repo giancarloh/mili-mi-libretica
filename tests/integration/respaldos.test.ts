@@ -73,6 +73,58 @@ describe('backup JSON restore replace/merge & reminder (US-17, US-18)', () => {
     expect(replacedIds).toEqual([m1.id, m2.id].sort());
   });
 
+  it('preserves referential integrity during FUSIONAR when parent debt or fixed instance already exists locally', async () => {
+    const deudaLocal = {
+      id: 'd-shared',
+      direccion: 'DEBO' as const,
+      contraparte: 'Bodega',
+      concepto: 'Fiado',
+      moneda_anclaje: 'USD' as const,
+      monto_original_centavos: 3000,
+      saldo_pendiente_centavos: 3000,
+      fecha_objetivo: null,
+      estado: 'PENDIENTE' as const,
+      creado_en: '2026-12-27T12:00:00.000Z',
+    };
+    await dbB.deudas_fiado.add(deudaLocal);
+    await dbA.deudas_fiado.add({
+      ...deudaLocal,
+      saldo_pendiente_centavos: 2000,
+      estado: 'PARCIAL',
+    });
+    const abonoMov = await createMovimiento(dbA, {
+      tipo: 'GASTO',
+      fecha: '2026-12-27',
+      categoria_id: 'cat-deudas-cuotas',
+      metodo_pago: 'PAGO_MOVIL',
+      monto_original_centavos: 1000,
+      moneda_original: 'USD',
+      tipo_tasa: 'BCV',
+      nota: 'Abono',
+    });
+    await dbA.movimientos.update(abonoMov.id, { origen_tipo: 'ABONO_DEUDA', origen_id: 'ab-1' });
+    await dbA.abonos_deuda.add({
+      id: 'ab-1',
+      deuda_id: 'd-shared',
+      fecha: '2026-12-27',
+      monto_pagado_centavos: 1000,
+      moneda_pagada: 'USD',
+      tipo_tasa: 'BCV',
+      tasa_aplicada_escala4: 500000,
+      equivalente_anclaje_centavos: 1000,
+      movimiento_id: abonoMov.id,
+      creado_en: '2026-12-27T12:00:00.000Z',
+    });
+
+    const backupA = await buildBackupJson(dbA);
+    await restoreBackup(dbB, backupA, 'FUSIONAR');
+
+    // Existing debt d-shared kept intact without phantom orphan abono or orphan movement
+    expect(await dbB.abonos_deuda.count()).toBe(0);
+    expect(await dbB.movimientos.get(abonoMov.id)).toBeUndefined();
+    expect((await dbB.deudas_fiado.get('d-shared'))?.saldo_pendiente_centavos).toBe(3000);
+  });
+
   it('triggers backup reminder after 7 days or when >= 5 movements with no backup', async () => {
     const cfg = (await dbA.configuracion_app.get('default'))!;
     expect(shouldRemindBackup(cfg, 4, new Date('2026-12-27T12:00:00Z'))).toBe(false);

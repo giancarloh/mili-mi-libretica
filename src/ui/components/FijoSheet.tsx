@@ -31,8 +31,11 @@ export function FijoSheet({ open, database, categorias, onClose, onSaved }: Fijo
   const [metodo, setMetodo] = useState<MetodoPago>('PAGO_MOVIL');
   const [error, setError] = useState<string | null>(null);
 
+  const [saving, setSaving] = useState(false);
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     const monto = parseMontoInputEsVE(montoRaw);
     if (!monto) {
       setError('Ingresa un monto estimado mayor a 0.');
@@ -43,10 +46,14 @@ export function FijoSheet({ open, database, categorias, onClose, onSaved }: Fijo
       setError('El día de vencimiento debe estar entre 1 y 31.');
       return;
     }
+    setSaving(true);
     try {
+      const validCat = gastoCats.some((c) => c.id === categoriaId)
+        ? categoriaId
+        : (gastoCats[0]?.id ?? 'cat-servicios');
       await createGastoFijo(database, {
         concepto,
-        categoria_id: categoriaId || gastoCats[0]?.id || 'cat-servicios',
+        categoria_id: validCat,
         dia_vencimiento: dayNum,
         frecuencia,
         monto_estimado_centavos: monto,
@@ -60,11 +67,13 @@ export function FijoSheet({ open, database, categorias, onClose, onSaved }: Fijo
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar.');
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
-    <Sheet open={open} title="Nuevo gasto fijo" onClose={onClose}>
+    <Sheet open={open} title="Nuevo gasto fijo" onClose={onClose} dismissOnBackdrop={false}>
       <form className="form-stack" onSubmit={handleSubmit} noValidate>
         <div className="field">
           <label htmlFor="fijo-concepto" className="field-label">
@@ -78,7 +87,7 @@ export function FijoSheet({ open, database, categorias, onClose, onSaved }: Fijo
             placeholder="Ej. Internet, Luz, Condominio"
             value={concepto}
             onChange={(e) => setConcepto(e.target.value)}
-            autoFocus
+            data-autofocus
           />
         </div>
         <div className="grid-2">
@@ -148,7 +157,9 @@ export function FijoSheet({ open, database, categorias, onClose, onSaved }: Fijo
             <select
               id="fijo-cat"
               className="select"
-              value={categoriaId}
+              value={
+                gastoCats.some((c) => c.id === categoriaId) ? categoriaId : (gastoCats[0]?.id ?? '')
+              }
               onChange={(e) => setCategoriaId(e.target.value)}
             >
               {gastoCats.map((c) => (
@@ -181,8 +192,8 @@ export function FijoSheet({ open, database, categorias, onClose, onSaved }: Fijo
             {error}
           </p>
         )}
-        <button type="submit" className="btn btn-primary btn-block">
-          Guardar gasto fijo
+        <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
+          {saving ? 'Guardando...' : 'Guardar gasto fijo'}
         </button>
       </form>
     </Sheet>

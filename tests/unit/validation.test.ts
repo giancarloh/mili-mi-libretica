@@ -112,6 +112,73 @@ describe('strict boundary validation (NFR-14, NFR-21, T-01)', () => {
     const future = makeValidBackup();
     future.schema_version = '2.0.0';
     expect(migrateBackup(future).ok).toBe(false);
+    // Critical #1 + Important #7: v2 with unknown extra root field must report future-version message
+    const futureExtra = { ...makeValidBackup(), schema_version: '2.0.0', v2_extra: true };
+    const futureRes = parseAndValidateBackup(JSON.stringify(futureExtra));
+    expect(futureRes.ok).toBe(false);
+    if (!futureRes.ok) {
+      expect(futureRes.error).toMatch(/más reciente/i);
+    }
+  });
+
+  it('rejects impossible calendar dates, missing required keys, broken movimiento FKs, duplicate IDs, and semantic inconsistencies', () => {
+    const badDate = makeValidBackup();
+    badDate.data.movimientos[0]!.fecha = '2027-02-29';
+    expect(parseAndValidateBackup(JSON.stringify(badDate)).ok).toBe(false);
+
+    const badTs = makeValidBackup();
+    badTs.exported_at = '2026-02-30T12:00:00.000Z';
+    expect(parseAndValidateBackup(JSON.stringify(badTs)).ok).toBe(false);
+
+    const zeroBoth = makeValidBackup();
+    zeroBoth.data.movimientos[0]!.monto_ves_centavos = 0;
+    zeroBoth.data.movimientos[0]!.monto_usd_centavos = 0;
+    expect(parseAndValidateBackup(JSON.stringify(zeroBoth)).ok).toBe(false);
+
+    const missingKey = makeValidBackup();
+    delete (missingKey.data.configuracion_app as Partial<typeof missingKey.data.configuracion_app>)
+      .ultima_exportacion_en;
+    expect(parseAndValidateBackup(JSON.stringify(missingKey)).ok).toBe(false);
+
+    const badDebt = makeValidBackup();
+    badDebt.data.deudas_fiado.push({
+      id: 'd-1',
+      direccion: 'DEBO',
+      contraparte: 'Bodega',
+      concepto: 'Pan',
+      moneda_anclaje: 'USD',
+      monto_original_centavos: 1000,
+      saldo_pendiente_centavos: 2000,
+      fecha_objetivo: null,
+      estado: 'SALDADA',
+      creado_en: '2026-12-27T12:00:00.000Z',
+    });
+    expect(parseAndValidateBackup(JSON.stringify(badDebt)).ok).toBe(false);
+
+    const badCompra = makeValidBackup();
+    badCompra.data.compras_cuotas.push({
+      id: 'cc-1',
+      concepto: 'TV',
+      categoria_id: 'cat-mercado',
+      fecha_compra: '2026-12-27',
+      moneda_anclaje: 'USD',
+      monto_total_centavos: 1000,
+      monto_inicial_centavos: 1000,
+      cantidad_cuotas: 3,
+      frecuencia_dias: 14,
+      movimiento_inicial_id: null,
+      creado_en: '2026-12-27T12:00:00.000Z',
+    });
+    expect(parseAndValidateBackup(JSON.stringify(badCompra)).ok).toBe(false);
+
+    const brokenOrigin = makeValidBackup();
+    brokenOrigin.data.movimientos[0]!.origen_tipo = 'CUOTA';
+    brokenOrigin.data.movimientos[0]!.origen_id = 'cuota-no-existe';
+    expect(parseAndValidateBackup(JSON.stringify(brokenOrigin)).ok).toBe(false);
+
+    const dupMov = makeValidBackup();
+    dupMov.data.movimientos.push({ ...dupMov.data.movimientos[0]! });
+    expect(parseAndValidateBackup(JSON.stringify(dupMov)).ok).toBe(false);
   });
 
   it('validates DolarApi responses safely treating null as missing data', () => {

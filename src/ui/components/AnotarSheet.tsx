@@ -64,11 +64,14 @@ export function AnotarSheet({
     [categorias, tipo, editing?.categoria_id],
   );
 
+  const categoriasRef = useMemo(() => categorias, [categorias]);
+
   useEffect(() => {
     if (!open) return;
     setError(null);
     setNeedsRate(false);
     setInlineRateRaw('');
+    setSaving(false);
     if (editing) {
       setTipo(editing.tipo);
       setMontoRaw(centavosToInputString(editing.monto_original_centavos));
@@ -83,13 +86,15 @@ export function AnotarSheet({
       setMontoRaw('');
       setMoneda('VES');
       setTipoTasa(defaultTipoTasa);
-      const firstCat = categorias.find((c) => c.tipo === 'GASTO' && !c.archivada);
+      const firstCat = categoriasRef.find((c) => c.tipo === 'GASTO' && !c.archivada);
       setCategoriaId(firstCat?.id ?? '');
       setMetodoPago('PAGO_MOVIL');
       setFecha(todayLocalISO());
       setNota('');
     }
-  }, [open, editing, defaultTipoTasa, categorias]);
+    // Intentionally depend only on open/editing id so background refreshes never wipe typed input
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing?.id, defaultTipoTasa]);
 
   useEffect(() => {
     if (!open || editing) return;
@@ -113,10 +118,12 @@ export function AnotarSheet({
   async function persistMovimiento(rateOverride?: number) {
     if (!parsedMonto) {
       setError('Ingresa un monto válido mayor a 0.');
+      setSaving(false);
       return;
     }
     if (!categoriaId) {
       setError('Selecciona una categoría.');
+      setSaving(false);
       return;
     }
     setSaving(true);
@@ -188,6 +195,7 @@ export function AnotarSheet({
       open={open}
       title={editing ? 'Editar movimiento' : 'Anotar movimiento'}
       onClose={onClose}
+      dismissOnBackdrop={false}
     >
       <form className="form-stack" onSubmit={handleSubmit} noValidate>
         {!editing && (

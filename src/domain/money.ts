@@ -14,23 +14,39 @@ function parseScaledDecimal(raw: string, maxDecimals: number): { value: bigint }
 
   if (lastComma !== -1 && lastDot !== -1) {
     const decIdx = Math.max(lastComma, lastDot);
-    const thouSep = cleaned[decIdx] === ',' ? '.' : ',';
-    intPart = cleaned.slice(0, decIdx).split(thouSep).join('');
+    const decSep = cleaned[decIdx]!;
+    const thouSep = decSep === ',' ? '.' : ',';
+    const rawInt = cleaned.slice(0, decIdx);
     fracPart = cleaned.slice(decIdx + 1);
-    if (!/^\d+$/.test(intPart) || !/^\d+$/.test(fracPart)) return null;
+    if (!/^\d+$/.test(fracPart)) return null;
+    if (rawInt.includes(decSep)) return null;
+    const groups = rawInt.split(thouSep);
+    if (
+      groups.length < 2 ||
+      !/^[1-9]\d{0,2}$/.test(groups[0] ?? '') ||
+      !groups.slice(1).every((g) => /^\d{3}$/.test(g))
+    ) {
+      return null;
+    }
+    intPart = groups.join('');
   } else if (lastComma !== -1 || lastDot !== -1) {
     const sep = lastComma !== -1 ? ',' : '.';
     const parts = cleaned.split(sep);
     if (parts.length > 2) {
-      // Multiple identical separators => thousands separators only (e.g. 1.234.567)
-      if (!parts.slice(1).every((p) => p.length === 3 && /^\d{3}$/.test(p))) return null;
+      // Multiple identical separators => strict thousands grouping (e.g. 1.234.567)
+      if (
+        !/^[1-9]\d{0,2}$/.test(parts[0] ?? '') ||
+        !parts.slice(1).every((p) => /^\d{3}$/.test(p))
+      ) {
+        return null;
+      }
       intPart = parts.join('');
     } else {
       const left = parts[0] ?? '';
       const right = parts[1] ?? '';
       if (!/^\d+$/.test(left) || !/^\d+$/.test(right)) return null;
-      if (right.length === 3 && left.length >= 1 && left !== '0' && maxDecimals === 2) {
-        // Venezuelan convention: "1.250" or "1,250" for currency means 1250
+      if (sep === '.' && maxDecimals === 2 && right.length === 3 && /^[1-9]\d{0,2}$/.test(left)) {
+        // Strict Venezuelan thousands convention for amounts only: "1.250" => 1250
         intPart = left + right;
       } else {
         intPart = left;
@@ -38,6 +54,7 @@ function parseScaledDecimal(raw: string, maxDecimals: number): { value: bigint }
       }
     }
   } else {
+    if (!/^\d+$/.test(cleaned)) return null;
     intPart = cleaned;
   }
 

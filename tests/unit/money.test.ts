@@ -20,15 +20,31 @@ describe('money arithmetic and es-VE parsing (RD-02, RD-09)', () => {
     expect(parseMontoInputEsVE('45,5')).toBe(4550);
     expect(parseMontoInputEsVE('45.50')).toBe(4550);
     expect(parseMontoInputEsVE('1.250')).toBe(125000);
-    expect(parseMontoInputEsVE('1,250')).toBe(125000);
     expect(parseMontoInputEsVE('25')).toBe(2500);
     expect(parseMontoInputEsVE('  99,99  ')).toBe(9999);
     expect(parseMontoCeroOPositivoEsVE('0')).toBe(0);
     expect(parseMontoCeroOPositivoEsVE('0,00')).toBe(0);
   });
 
-  it('rejects empty, zero, negative, non-numeric and non-finite inputs', () => {
-    for (const bad of ['', '   ', '0', '0,00', '-10', 'abc', 'NaN', 'Infinity', '12,3456']) {
+  it('rejects ambiguous 3-decimal comma, malformed grouping, empty, zero, negative and non-finite inputs', () => {
+    for (const bad of [
+      '',
+      '   ',
+      '0',
+      '0,00',
+      '-10',
+      'abc',
+      'NaN',
+      'Infinity',
+      '12,3456',
+      '1,250',
+      '1234,567',
+      '1234.567',
+      '00.250',
+      '1..23,45',
+      '1.2,34',
+      '.123.456',
+    ]) {
       expect(parseMontoInputEsVE(bad)).toBeNull();
     }
     expect(parseMontoCeroOPositivoEsVE('-0,01')).toBeNull();

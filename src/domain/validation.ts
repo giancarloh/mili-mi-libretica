@@ -1,3 +1,4 @@
+import { isValidIsoDate } from './cycles';
 import {
   APP_ID,
   LIMITE_MAX_MONTO_CENTAVOS,
@@ -22,9 +23,8 @@ import { decimalNumberToTasaEscala4 } from './money';
 
 export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
-const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
+const ISO_TS_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -32,10 +32,11 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function hasExactAllowedKeys(obj: Record<string, unknown>, allowed: readonly string[]): boolean {
+function hasExactKeys(obj: Record<string, unknown>, required: readonly string[]): boolean {
   const keys = Object.keys(obj);
-  const set = new Set(allowed);
-  return keys.every((k) => set.has(k));
+  if (keys.length !== required.length) return false;
+  const set = new Set(required);
+  return keys.every((k) => set.has(k) && Object.prototype.hasOwnProperty.call(obj, k));
 }
 
 function isNonEmptyString(v: unknown, maxLen = 240): v is string {
@@ -47,11 +48,14 @@ function isStringMax(v: unknown, maxLen = 240): v is string {
 }
 
 function isSafeDate(v: unknown): v is string {
-  return typeof v === 'string' && ISO_DATE_RE.test(v);
+  return typeof v === 'string' && isValidIsoDate(v);
 }
 
 function isSafeTimestamp(v: unknown): v is string {
-  return typeof v === 'string' && ISO_TS_RE.test(v) && !Number.isNaN(Date.parse(v));
+  if (typeof v !== 'string') return false;
+  const match = ISO_TS_RE.exec(v);
+  if (!match || !match[1]) return false;
+  return isValidIsoDate(match[1]) && !Number.isNaN(Date.parse(v));
 }
 
 function isCentavos(v: unknown, allowZero = true): v is number {
@@ -90,6 +94,22 @@ export function hasDangerousKeys(obj: unknown): boolean {
   return false;
 }
 
+function checkUnique<T>(
+  items: T[],
+  keyFn: (item: T) => string,
+  label: string,
+): ValidationResult<Set<string>> {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const k = keyFn(item);
+    if (seen.has(k)) {
+      return { ok: false, error: `Se encontró un identificador duplicado en ${label}.` };
+    }
+    seen.add(k);
+  }
+  return { ok: true, value: seen };
+}
+
 function validateConfig(v: unknown): ValidationResult<ConfiguracionApp> {
   const keys = [
     'id',
@@ -103,7 +123,7 @@ function validateConfig(v: unknown): ValidationResult<ConfiguracionApp> {
     'ultima_exportacion_en',
     'actualizada_en',
   ];
-  if (!isPlainObject(v) || !hasExactAllowedKeys(v, keys)) {
+  if (!isPlainObject(v) || !hasExactKeys(v, keys)) {
     return { ok: false, error: 'Configuración de respaldo inválida.' };
   }
   if (
@@ -124,11 +144,7 @@ function validateConfig(v: unknown): ValidationResult<ConfiguracionApp> {
     !Number.isInteger(v.aviso_vencimiento_dias) ||
     v.aviso_vencimiento_dias < 0 ||
     v.aviso_vencimiento_dias > 30 ||
-    !(
-      v.ultima_exportacion_en === null ||
-      v.ultima_exportacion_en === undefined ||
-      isSafeTimestamp(v.ultima_exportacion_en)
-    ) ||
+    !(v.ultima_exportacion_en === null || isSafeTimestamp(v.ultima_exportacion_en)) ||
     !isSafeTimestamp(v.actualizada_en)
   ) {
     return { ok: false, error: 'Valores de configuración fuera de rango en el respaldo.' };
@@ -154,7 +170,8 @@ export function parseAndValidateBackup(
   rawText: string,
   byteSize?: number,
 ): ValidationResult<RespaldoJSON> {
-  const effectiveBytes = byteSize ?? new TextEncoder().encode(rawText).byteLength;
+  const actualBytes = new TextEncoder().encode(rawText).byteLength;
+  const effectiveBytes = Math.max(actualBytes, byteSize ?? 0);
   if (effectiveBytes > MAX_BACKUP_BYTES) {
     return { ok: false, error: 'El archivo excede el límite máximo permitido de 25 MB.' };
   }
@@ -178,10 +195,7 @@ export function parseAndValidateBackup(
     return { ok: false, error: 'El archivo contiene claves peligrosas rechazadas.' };
   }
 
-  if (
-    !isPlainObject(parsed) ||
-    !hasExactAllowedKeys(parsed, ['app', 'schema_version', 'exported_at', 'data'])
-  ) {
+  if (!isPlainObject(parsed)) {
     return { ok: false, error: 'La estructura raíz del respaldo no corresponde a Mili.' };
   }
   if (parsed.app !== APP_ID) {
@@ -189,6 +203,22 @@ export function parseAndValidateBackup(
   }
   if (typeof parsed.schema_version !== 'string' || !SEMVER_RE.test(parsed.schema_version)) {
     return { ok: false, error: 'Versión de esquema del respaldo inválida.' };
+  }
+
+  // Check schema_version major BEFORE strict v1 shape checks (Important #7, NFR-21)
+  const major = Number(parsed.schema_version.split('.')[0]);
+  if (!Number.isInteger(major) || major < 1) {
+    return { ok: false, error: `Versión de respaldo inválida: ${parsed.schema_version}` };
+  }
+  if (major > 1) {
+    return {
+      ok: false,
+      error: `Este respaldo usa una versión más reciente (${parsed.schema_version}). Actualiza Mili para importarlo.`,
+    };
+  }
+
+  if (!hasExactKeys(parsed, ['app', 'schema_version', 'exported_at', 'data'])) {
+    return { ok: false, error: 'La estructura raíz del respaldo no corresponde a Mili.' };
   }
   if (!isSafeTimestamp(parsed.exported_at)) {
     return { ok: false, error: 'Fecha de exportación inválida en el respaldo.' };
@@ -212,8 +242,8 @@ export function parseAndValidateBackup(
     'deudas_fiado',
     'abonos_deuda',
   ];
-  if (!hasExactAllowedKeys(parsed.data, requiredDataKeys)) {
-    return { ok: false, error: 'El respaldo contiene colecciones desconocidas.' };
+  if (!hasExactKeys(parsed.data, requiredDataKeys)) {
+    return { ok: false, error: 'Faltan colecciones o existen colecciones desconocidas.' };
   }
 
   const cfgRes = validateConfig(parsed.data.configuracion_app);
@@ -224,29 +254,24 @@ export function parseAndValidateBackup(
     'tasas_activas',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
-        'tipo',
-        'valor_escala4',
-        'origen',
-        'fuente_fecha',
-        'actualizada_en',
-      ]) &&
+      hasExactKeys(item, ['tipo', 'valor_escala4', 'origen', 'fuente_fecha', 'actualizada_en']) &&
       isTipoTasa(item.tipo) &&
       isTasa(item.valor_escala4) &&
       (item.origen === 'MANUAL' || item.origen === 'API_EXTERNA') &&
-      (item.fuente_fecha === null ||
-        item.fuente_fecha === undefined ||
-        isSafeTimestamp(item.fuente_fecha)) &&
+      (item.fuente_fecha === null || isSafeTimestamp(item.fuente_fecha)) &&
       isSafeTimestamp(item.actualizada_en),
   );
   if (!tasasRes.ok) return tasasRes;
+  if (!checkUnique(tasasRes.value, (t) => t.tipo, 'tasas_activas').ok) {
+    return { ok: false, error: 'Hay tasas activas duplicadas en el respaldo.' };
+  }
 
   const histRes = validateArray<RegistroHistorialTasa>(
     parsed.data.historial_tasas,
     'historial_tasas',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, ['id', 'tipo', 'valor_escala4', 'origen', 'registrada_en']) &&
+      hasExactKeys(item, ['id', 'tipo', 'valor_escala4', 'origen', 'registrada_en']) &&
       isNonEmptyString(item.id, 100) &&
       isTipoTasa(item.tipo) &&
       isTasa(item.valor_escala4) &&
@@ -254,13 +279,16 @@ export function parseAndValidateBackup(
       isSafeTimestamp(item.registrada_en),
   );
   if (!histRes.ok) return histRes;
+  if (!checkUnique(histRes.value, (h) => h.id, 'historial_tasas').ok) {
+    return { ok: false, error: 'Identificadores duplicados en historial_tasas.' };
+  }
 
   const catsRes = validateArray<Categoria>(
     parsed.data.categorias,
     'categorias',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, ['id', 'nombre', 'tipo', 'es_sistema', 'archivada', 'orden']) &&
+      hasExactKeys(item, ['id', 'nombre', 'tipo', 'es_sistema', 'archivada', 'orden']) &&
       isNonEmptyString(item.id, 100) &&
       isNonEmptyString(item.nombre, 50) &&
       isTipoMov(item.tipo) &&
@@ -271,15 +299,16 @@ export function parseAndValidateBackup(
       item.orden >= 0,
   );
   if (!catsRes.ok) return catsRes;
-
-  const catIds = new Set(catsRes.value.map((c) => c.id));
+  const catIdsRes = checkUnique(catsRes.value, (c) => c.id, 'categorias');
+  if (!catIdsRes.ok) return catIdsRes;
+  const catIds = catIdsRes.value;
 
   const presRes = validateArray<PresupuestoCiclo>(
     parsed.data.presupuestos_ciclo,
     'presupuestos_ciclo',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+      hasExactKeys(item, [
         'id',
         'ciclo_clave',
         'presupuesto_global_centavos',
@@ -294,13 +323,19 @@ export function parseAndValidateBackup(
       isSafeTimestamp(item.actualizado_en),
   );
   if (!presRes.ok) return presRes;
+  if (
+    !checkUnique(presRes.value, (p) => p.id, 'presupuestos_ciclo').ok ||
+    !checkUnique(presRes.value, (p) => p.ciclo_clave, 'presupuestos_ciclo.ciclo_clave').ok
+  ) {
+    return { ok: false, error: 'Presupuestos de ciclo duplicados en el respaldo.' };
+  }
 
   const topesRes = validateArray<TopeCategoria>(
     parsed.data.topes_categoria,
     'topes_categoria',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+      hasExactKeys(item, [
         'id',
         'ciclo_clave',
         'categoria_id',
@@ -315,13 +350,19 @@ export function parseAndValidateBackup(
       isMoneda(item.moneda_referencia),
   );
   if (!topesRes.ok) return topesRes;
+  if (
+    !checkUnique(topesRes.value, (t) => t.id, 'topes_categoria').ok ||
+    !checkUnique(topesRes.value, (t) => `${t.ciclo_clave}::${t.categoria_id}`, 'topes_categoria').ok
+  ) {
+    return { ok: false, error: 'Topes de categoría duplicados en el respaldo.' };
+  }
 
   const movsRes = validateArray<Movimiento>(
     parsed.data.movimientos,
     'movimientos',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+      hasExactKeys(item, [
         'id',
         'tipo',
         'fecha',
@@ -351,22 +392,28 @@ export function parseAndValidateBackup(
       isTasa(item.tasa_aplicada_escala4) &&
       isCentavos(item.monto_ves_centavos, true) &&
       isCentavos(item.monto_usd_centavos, true) &&
+      !(item.monto_ves_centavos === 0 && item.monto_usd_centavos === 0) &&
       isStringMax(item.nota, 240) &&
       ['MANUAL', 'GASTO_FIJO', 'CUOTA', 'ABONO_DEUDA', 'INICIAL_CUOTA'].includes(
         String(item.origen_tipo),
       ) &&
-      (item.origen_id === null || isNonEmptyString(item.origen_id, 100)) &&
+      (item.origen_tipo === 'MANUAL'
+        ? item.origen_id === null
+        : isNonEmptyString(item.origen_id, 100)) &&
       isSafeTimestamp(item.creado_en) &&
       isSafeTimestamp(item.actualizado_en),
   );
   if (!movsRes.ok) return movsRes;
+  const movIdsRes = checkUnique(movsRes.value, (m) => m.id, 'movimientos');
+  if (!movIdsRes.ok) return movIdsRes;
+  const movIds = movIdsRes.value;
 
   const fijosRes = validateArray<GastoFijoRecurrente>(
     parsed.data.gastos_fijos,
     'gastos_fijos',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+      hasExactKeys(item, [
         'id',
         'concepto',
         'categoria_id',
@@ -394,14 +441,16 @@ export function parseAndValidateBackup(
       isSafeTimestamp(item.creado_en),
   );
   if (!fijosRes.ok) return fijosRes;
+  const fijoIdsRes = checkUnique(fijosRes.value, (f) => f.id, 'gastos_fijos');
+  if (!fijoIdsRes.ok) return fijoIdsRes;
+  const fijoIds = fijoIdsRes.value;
 
-  const fijoIds = new Set(fijosRes.value.map((f) => f.id));
   const instRes = validateArray<InstanciaGastoFijo>(
     parsed.data.instancias_gastos_fijos,
     'instancias_gastos_fijos',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+      hasExactKeys(item, [
         'id',
         'gasto_fijo_id',
         'ciclo_clave',
@@ -415,16 +464,28 @@ export function parseAndValidateBackup(
       isNonEmptyString(item.ciclo_clave, 40) &&
       isSafeDate(item.fecha_vencimiento) &&
       ['POR_CONFIRMAR', 'PAGADO', 'OMITIDO'].includes(String(item.estado)) &&
-      (item.movimiento_id === null || isNonEmptyString(item.movimiento_id, 100)),
+      (item.movimiento_id === null ||
+        (isNonEmptyString(item.movimiento_id, 100) && movIds.has(item.movimiento_id))),
   );
   if (!instRes.ok) return instRes;
+  const instIdsRes = checkUnique(instRes.value, (i) => i.id, 'instancias_gastos_fijos');
+  if (!instIdsRes.ok) return instIdsRes;
+  if (
+    !checkUnique(
+      instRes.value,
+      (i) => `${i.gasto_fijo_id}::${i.fecha_vencimiento}`,
+      'instancias_gastos_fijos',
+    ).ok
+  ) {
+    return { ok: false, error: 'Instancias de gastos fijos duplicadas en el respaldo.' };
+  }
 
   const comprasRes = validateArray<CompraEnCuotas>(
     parsed.data.compras_cuotas,
     'compras_cuotas',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+      hasExactKeys(item, [
         'id',
         'concepto',
         'categoria_id',
@@ -445,6 +506,7 @@ export function parseAndValidateBackup(
       isMoneda(item.moneda_anclaje) &&
       isCentavos(item.monto_total_centavos, false) &&
       isCentavos(item.monto_inicial_centavos, true) &&
+      Number(item.monto_inicial_centavos) < Number(item.monto_total_centavos) &&
       typeof item.cantidad_cuotas === 'number' &&
       Number.isInteger(item.cantidad_cuotas) &&
       item.cantidad_cuotas >= 1 &&
@@ -453,18 +515,22 @@ export function parseAndValidateBackup(
       Number.isInteger(item.frecuencia_dias) &&
       item.frecuencia_dias >= 1 &&
       item.frecuencia_dias <= 90 &&
-      (item.movimiento_inicial_id === null || isNonEmptyString(item.movimiento_inicial_id, 100)) &&
+      (item.movimiento_inicial_id === null ||
+        (isNonEmptyString(item.movimiento_inicial_id, 100) &&
+          movIds.has(item.movimiento_inicial_id))) &&
       isSafeTimestamp(item.creado_en),
   );
   if (!comprasRes.ok) return comprasRes;
+  const compraIdsRes = checkUnique(comprasRes.value, (c) => c.id, 'compras_cuotas');
+  if (!compraIdsRes.ok) return compraIdsRes;
+  const compraIds = compraIdsRes.value;
 
-  const compraIds = new Set(comprasRes.value.map((c) => c.id));
   const cuotasRes = validateArray<Cuota>(
     parsed.data.cuotas,
     'cuotas',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+      hasExactKeys(item, [
         'id',
         'compra_cuotas_id',
         'numero',
@@ -485,16 +551,17 @@ export function parseAndValidateBackup(
       isCentavos(item.monto_centavos, false) &&
       isMoneda(item.moneda_anclaje) &&
       (item.estado === 'PENDIENTE' || item.estado === 'PAGADA') &&
-      (item.movimiento_id === null || isNonEmptyString(item.movimiento_id, 100)),
+      (item.movimiento_id === null ||
+        (isNonEmptyString(item.movimiento_id, 100) && movIds.has(item.movimiento_id))),
   );
   if (!cuotasRes.ok) return cuotasRes;
+  const cuotaIdsRes = checkUnique(cuotasRes.value, (c) => c.id, 'cuotas');
+  if (!cuotaIdsRes.ok) return cuotaIdsRes;
 
-  const deudasRes = validateArray<DeudaFiado>(
-    parsed.data.deudas_fiado,
-    'deudas_fiado',
-    (item) =>
-      isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+  const deudasRes = validateArray<DeudaFiado>(parsed.data.deudas_fiado, 'deudas_fiado', (item) => {
+    if (
+      !isPlainObject(item) ||
+      !hasExactKeys(item, [
         'id',
         'direccion',
         'contraparte',
@@ -505,29 +572,39 @@ export function parseAndValidateBackup(
         'fecha_objetivo',
         'estado',
         'creado_en',
-      ]) &&
-      isNonEmptyString(item.id, 100) &&
-      (item.direccion === 'DEBO' || item.direccion === 'ME_DEBEN') &&
-      isNonEmptyString(item.contraparte, 80) &&
-      isNonEmptyString(item.concepto, 120) &&
-      isMoneda(item.moneda_anclaje) &&
-      isCentavos(item.monto_original_centavos, false) &&
-      isCentavos(item.saldo_pendiente_centavos, true) &&
-      (item.fecha_objetivo === null ||
-        item.fecha_objetivo === undefined ||
-        isSafeDate(item.fecha_objetivo)) &&
-      ['PENDIENTE', 'PARCIAL', 'SALDADA'].includes(String(item.estado)) &&
-      isSafeTimestamp(item.creado_en),
-  );
+      ]) ||
+      !isNonEmptyString(item.id, 100) ||
+      !(item.direccion === 'DEBO' || item.direccion === 'ME_DEBEN') ||
+      !isNonEmptyString(item.contraparte, 80) ||
+      !isNonEmptyString(item.concepto, 120) ||
+      !isMoneda(item.moneda_anclaje) ||
+      !isCentavos(item.monto_original_centavos, false) ||
+      !isCentavos(item.saldo_pendiente_centavos, true) ||
+      !(item.fecha_objetivo === null || isSafeDate(item.fecha_objetivo)) ||
+      !['PENDIENTE', 'PARCIAL', 'SALDADA'].includes(String(item.estado)) ||
+      !isSafeTimestamp(item.creado_en)
+    ) {
+      return false;
+    }
+    const orig = item.monto_original_centavos;
+    const saldo = item.saldo_pendiente_centavos;
+    if (saldo > orig) return false;
+    if (item.estado === 'SALDADA' && saldo !== 0) return false;
+    if (item.estado === 'PENDIENTE' && saldo !== orig) return false;
+    if (item.estado === 'PARCIAL' && (saldo <= 0 || saldo >= orig)) return false;
+    return true;
+  });
   if (!deudasRes.ok) return deudasRes;
+  const deudaIdsRes = checkUnique(deudasRes.value, (d) => d.id, 'deudas_fiado');
+  if (!deudaIdsRes.ok) return deudaIdsRes;
+  const deudaIds = deudaIdsRes.value;
 
-  const deudaIds = new Set(deudasRes.value.map((d) => d.id));
   const abonosRes = validateArray<AbonoDeuda>(
     parsed.data.abonos_deuda,
     'abonos_deuda',
     (item) =>
       isPlainObject(item) &&
-      hasExactAllowedKeys(item, [
+      hasExactKeys(item, [
         'id',
         'deuda_id',
         'fecha',
@@ -549,9 +626,28 @@ export function parseAndValidateBackup(
       isTasa(item.tasa_aplicada_escala4) &&
       isCentavos(item.equivalente_anclaje_centavos, false) &&
       isNonEmptyString(item.movimiento_id, 100) &&
+      movIds.has(item.movimiento_id) &&
       isSafeTimestamp(item.creado_en),
   );
   if (!abonosRes.ok) return abonosRes;
+  const abonoIdsRes = checkUnique(abonosRes.value, (a) => a.id, 'abonos_deuda');
+  if (!abonoIdsRes.ok) return abonoIdsRes;
+
+  // Cross-validate movimientos.origen_id against target stores
+  for (const m of movsRes.value) {
+    if (m.origen_tipo === 'GASTO_FIJO' && (!m.origen_id || !instIdsRes.value.has(m.origen_id))) {
+      return { ok: false, error: 'Movimiento vinculado a gasto fijo inexistente.' };
+    }
+    if (m.origen_tipo === 'CUOTA' && (!m.origen_id || !cuotaIdsRes.value.has(m.origen_id))) {
+      return { ok: false, error: 'Movimiento vinculado a cuota inexistente.' };
+    }
+    if (m.origen_tipo === 'INICIAL_CUOTA' && (!m.origen_id || !compraIds.has(m.origen_id))) {
+      return { ok: false, error: 'Movimiento de inicial vinculado a compra inexistente.' };
+    }
+    if (m.origen_tipo === 'ABONO_DEUDA' && (!m.origen_id || !abonoIdsRes.value.has(m.origen_id))) {
+      return { ok: false, error: 'Movimiento vinculado a abono inexistente.' };
+    }
+  }
 
   return {
     ok: true,

@@ -122,52 +122,100 @@ export async function restoreBackup(
     async function mergeById<T extends { id: string }>(
       table: { get: (id: string) => Promise<T | undefined>; add: (item: T) => Promise<unknown> },
       items: T[],
-      countMov = false,
-    ): Promise<void> {
+    ): Promise<Set<string>> {
+      const inserted = new Set<string>();
       for (const item of items) {
-        const exists = await table.get(item.id);
-        if (exists) {
-          if (countMov) omitidos += 1;
-        } else {
+        if (!(await table.get(item.id))) {
           await table.add(item);
-          if (countMov) agregados += 1;
+          inserted.add(item.id);
         }
       }
+      return inserted;
     }
 
     await mergeById(db.categorias, d.categorias);
     await mergeById(db.historial_tasas, d.historial_tasas);
     for (const tasa of d.tasas_activas) {
-      const existing = await db.tasas_activas.get(tasa.tipo);
-      if (!existing) await db.tasas_activas.add(tasa);
+      if (!(await db.tasas_activas.get(tasa.tipo))) {
+        await db.tasas_activas.add(tasa);
+      }
     }
     for (const pres of d.presupuestos_ciclo) {
+      const byId = await db.presupuestos_ciclo.get(pres.id);
       const byClave = await db.presupuestos_ciclo
         .where('ciclo_clave')
         .equals(pres.ciclo_clave)
         .first();
-      if (!byClave) await db.presupuestos_ciclo.add(pres);
+      if (!byId && !byClave) await db.presupuestos_ciclo.add(pres);
     }
     for (const tope of d.topes_categoria) {
+      const byId = await db.topes_categoria.get(tope.id);
       const byKey = await db.topes_categoria
         .where('[ciclo_clave+categoria_id]')
         .equals([tope.ciclo_clave, tope.categoria_id])
         .first();
-      if (!byKey) await db.topes_categoria.add(tope);
+      if (!byId && !byKey) await db.topes_categoria.add(tope);
     }
-    await mergeById(db.movimientos, d.movimientos, true);
+
+    // Track newly inserted parents so existing parents never get orphan/duplicate children
     await mergeById(db.gastos_fijos, d.gastos_fijos);
+    const insertedInstIds = new Set<string>();
     for (const inst of d.instancias_gastos_fijos) {
+      const byId = await db.instancias_gastos_fijos.get(inst.id);
       const byKey = await db.instancias_gastos_fijos
-        .where('[gasto_fijo_id+ciclo_clave]')
-        .equals([inst.gasto_fijo_id, inst.ciclo_clave])
+        .where('[gasto_fijo_id+fecha_vencimiento]')
+        .equals([inst.gasto_fijo_id, inst.fecha_vencimiento])
         .first();
-      if (!byKey) await db.instancias_gastos_fijos.add(inst);
+      if (!byId && !byKey) {
+        await db.instancias_gastos_fijos.add(inst);
+        insertedInstIds.add(inst.id);
+      }
     }
-    await mergeById(db.compras_cuotas, d.compras_cuotas);
-    await mergeById(db.cuotas, d.cuotas);
-    await mergeById(db.deudas_fiado, d.deudas_fiado);
-    await mergeById(db.abonos_deuda, d.abonos_deuda);
+
+    const insertedCompraIds = await mergeById(db.compras_cuotas, d.compras_cuotas);
+    const insertedCuotaIds = new Set<string>();
+    for (const cuota of d.cuotas) {
+      if (insertedCompraIds.has(cuota.compra_cuotas_id) && !(await db.cuotas.get(cuota.id))) {
+        await db.cuotas.add(cuota);
+        insertedCuotaIds.add(cuota.id);
+      }
+    }
+
+    const insertedDeudaIds = await mergeById(db.deudas_fiado, d.deudas_fiado);
+    const insertedAbonoIds = new Set<string>();
+    for (const abono of d.abonos_deuda) {
+      if (insertedDeudaIds.has(abono.deuda_id) && !(await db.abonos_deuda.get(abono.id))) {
+        await db.abonos_deuda.add(abono);
+        insertedAbonoIds.add(abono.id);
+      }
+    }
+
+    // Only insert movements whose linked entity was accepted in this merge (no orphans!)
+    for (const m of d.movimientos) {
+      const exists = await db.movimientos.get(m.id);
+      if (exists) {
+        omitidos += 1;
+        continue;
+      }
+      const linkedAccepted =
+        m.origen_tipo === 'MANUAL' ||
+        (m.origen_tipo === 'GASTO_FIJO' &&
+          m.origen_id !== null &&
+          insertedInstIds.has(m.origen_id)) ||
+        (m.origen_tipo === 'CUOTA' && m.origen_id !== null && insertedCuotaIds.has(m.origen_id)) ||
+        (m.origen_tipo === 'INICIAL_CUOTA' &&
+          m.origen_id !== null &&
+          insertedCompraIds.has(m.origen_id)) ||
+        (m.origen_tipo === 'ABONO_DEUDA' &&
+          m.origen_id !== null &&
+          insertedAbonoIds.has(m.origen_id));
+      if (!linkedAccepted) {
+        omitidos += 1;
+        continue;
+      }
+      await db.movimientos.add(m);
+      agregados += 1;
+    }
 
     return { agregados, omitidos };
   });

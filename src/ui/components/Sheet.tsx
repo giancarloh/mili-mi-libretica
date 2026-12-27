@@ -5,13 +5,20 @@ interface SheetProps {
   open: boolean;
   title: string;
   onClose: () => void;
+  dismissOnBackdrop?: boolean;
   children: ReactNode;
 }
 
-export function Sheet({ open, title, onClose, children }: SheetProps) {
+export function Sheet({ open, title, onClose, dismissOnBackdrop = true, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const pressedOutsideRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const closingProgrammaticallyRef = useRef(false);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -23,13 +30,17 @@ export function Sheet({ open, title, onClose, children }: SheetProps) {
         } else {
           dialog.setAttribute('open', '');
         }
+        const preferred = dialog.querySelector<HTMLElement>('[data-autofocus]');
+        preferred?.focus();
       }
     } else if (dialog.open) {
+      closingProgrammaticallyRef.current = true;
       if (typeof dialog.close === 'function') {
         dialog.close();
       } else {
         dialog.removeAttribute('open');
       }
+      closingProgrammaticallyRef.current = false;
     }
   }, [open]);
 
@@ -39,51 +50,57 @@ export function Sheet({ open, title, onClose, children }: SheetProps) {
 
     const handleClose = () => {
       dialog.returnValue = '';
-      onClose();
+      if (!closingProgrammaticallyRef.current) {
+        onCloseRef.current();
+      }
     };
     const handleCancel = (e: Event) => {
       e.preventDefault();
-      onClose();
+      onCloseRef.current();
     };
-    // Fallback for browsers without native closedby="any" (e.g., Safari)
     const supportsClosedBy = 'closedBy' in HTMLDialogElement.prototype;
     const isOutside = (e: PointerEvent) => {
       const r = dialog.getBoundingClientRect();
       return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (!supportsClosedBy) pressedOutsideRef.current = isOutside(e);
+      if (dismissOnBackdrop && !supportsClosedBy) pressedOutsideRef.current = isOutside(e);
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (!supportsClosedBy && pressedOutsideRef.current && isOutside(e)) {
+      if (dismissOnBackdrop && !supportsClosedBy && pressedOutsideRef.current && isOutside(e)) {
         pressedOutsideRef.current = false;
-        onClose();
+        onCloseRef.current();
       }
+    };
+    const onPointerCancel = () => {
+      pressedOutsideRef.current = false;
     };
 
     dialog.addEventListener('close', handleClose);
     dialog.addEventListener('cancel', handleCancel);
     dialog.addEventListener('pointerdown', onPointerDown);
     dialog.addEventListener('pointerup', onPointerUp);
+    dialog.addEventListener('pointercancel', onPointerCancel);
     return () => {
       dialog.removeEventListener('close', handleClose);
       dialog.removeEventListener('cancel', handleCancel);
       dialog.removeEventListener('pointerdown', onPointerDown);
       dialog.removeEventListener('pointerup', onPointerUp);
+      dialog.removeEventListener('pointercancel', onPointerCancel);
     };
-  }, [onClose]);
+  }, [dismissOnBackdrop]);
 
   return (
     <dialog
       ref={ref}
       className="sheet"
       aria-labelledby={titleId}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: dismissOnBackdrop ? 'any' : 'closerequest' } as Record<string, string>)}
     >
       <div className="sheet-header">
-        <h1 id={titleId} className="sheet-title">
+        <h2 id={titleId} className="sheet-title">
           {title}
-        </h1>
+        </h2>
         <button type="button" className="icon-btn" aria-label="Cerrar" onClick={onClose}>
           <CloseIcon />
         </button>

@@ -88,50 +88,78 @@ export async function updateMovimiento(
     nota: string;
   }>,
 ): Promise<Movimiento> {
-  const current = await db.movimientos.get(id);
-  if (!current) throw new Error('Movimiento no encontrado.');
+  return await db.transaction('rw', [db.movimientos, db.categorias, db.abonos_deuda], async () => {
+    const current = await db.movimientos.get(id);
+    if (!current) throw new Error('Movimiento no encontrado.');
 
-  const changesAmount =
-    (patch.monto_original_centavos !== undefined &&
-      patch.monto_original_centavos !== current.monto_original_centavos) ||
-    (patch.moneda_original !== undefined && patch.moneda_original !== current.moneda_original) ||
-    (patch.tasa_aplicada_escala4 !== undefined &&
-      patch.tasa_aplicada_escala4 !== current.tasa_aplicada_escala4);
+    const changesAmount =
+      (patch.monto_original_centavos !== undefined &&
+        patch.monto_original_centavos !== current.monto_original_centavos) ||
+      (patch.moneda_original !== undefined && patch.moneda_original !== current.moneda_original) ||
+      (patch.tasa_aplicada_escala4 !== undefined &&
+        patch.tasa_aplicada_escala4 !== current.tasa_aplicada_escala4);
 
-  if (current.origen_tipo === 'ABONO_DEUDA' && changesAmount) {
-    throw new Error(
-      'Este movimiento proviene de un abono. Para cambiar su monto o moneda, reviértelo eliminándolo y regístralo de nuevo.',
-    );
-  }
+    if (
+      (current.origen_tipo === 'ABONO_DEUDA' ||
+        current.origen_tipo === 'CUOTA' ||
+        current.origen_tipo === 'INICIAL_CUOTA') &&
+      changesAmount
+    ) {
+      throw new Error(
+        'Este movimiento está vinculado a un abono o cuota. Para cambiar su monto o moneda, reviértelo eliminándolo y regístralo de nuevo.',
+      );
+    }
+    if (
+      current.origen_tipo === 'GASTO_FIJO' &&
+      patch.fecha !== undefined &&
+      patch.fecha !== current.fecha
+    ) {
+      throw new Error('No puedes mover la fecha de un gasto fijo pagado fuera de su ciclo.');
+    }
 
-  const nextMonto = patch.monto_original_centavos ?? current.monto_original_centavos;
-  const nextMoneda = patch.moneda_original ?? current.moneda_original;
-  const nextTasa = patch.tasa_aplicada_escala4 ?? current.tasa_aplicada_escala4;
+    const nextFecha = patch.fecha ?? current.fecha;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nextFecha)) {
+      throw new Error('Fecha inválida.');
+    }
+    const nextCatId = patch.categoria_id ?? current.categoria_id;
+    const cat = await db.categorias.get(nextCatId);
+    if (!cat || cat.tipo !== current.tipo) {
+      throw new Error('La categoría seleccionada no es válida para este movimiento.');
+    }
 
-  if (!Number.isInteger(nextMonto) || nextMonto <= 0) {
-    throw new Error('Ingresa un monto válido mayor a 0.');
-  }
-  if (!Number.isInteger(nextTasa) || nextTasa <= 0) {
-    throw new Error('La tasa debe ser mayor a 0.');
-  }
+    const nextMonto = patch.monto_original_centavos ?? current.monto_original_centavos;
+    const nextMoneda = patch.moneda_original ?? current.moneda_original;
+    const nextTasa = patch.tasa_aplicada_escala4 ?? current.tasa_aplicada_escala4;
 
-  const eq = calcularEquivalentes(nextMonto, nextMoneda, nextTasa);
-  const updated: Movimiento = {
-    ...current,
-    fecha: patch.fecha ?? current.fecha,
-    categoria_id: patch.categoria_id ?? current.categoria_id,
-    metodo_pago: patch.metodo_pago ?? current.metodo_pago,
-    monto_original_centavos: nextMonto,
-    moneda_original: nextMoneda,
-    tipo_tasa: patch.tipo_tasa ?? current.tipo_tasa,
-    tasa_aplicada_escala4: nextTasa,
-    monto_ves_centavos: eq.monto_ves_centavos,
-    monto_usd_centavos: eq.monto_usd_centavos,
-    nota: (patch.nota ?? current.nota).trim().slice(0, 240),
-    actualizado_en: new Date().toISOString(),
-  };
-  await db.movimientos.put(updated);
-  return updated;
+    if (!Number.isInteger(nextMonto) || nextMonto <= 0) {
+      throw new Error('Ingresa un monto válido mayor a 0.');
+    }
+    if (!Number.isInteger(nextTasa) || nextTasa <= 0) {
+      throw new Error('La tasa debe ser mayor a 0.');
+    }
+
+    const eq = calcularEquivalentes(nextMonto, nextMoneda, nextTasa);
+    const updated: Movimiento = {
+      ...current,
+      fecha: nextFecha,
+      categoria_id: nextCatId,
+      metodo_pago: patch.metodo_pago ?? current.metodo_pago,
+      monto_original_centavos: nextMonto,
+      moneda_original: nextMoneda,
+      tipo_tasa: patch.tipo_tasa ?? current.tipo_tasa,
+      tasa_aplicada_escala4: nextTasa,
+      monto_ves_centavos: eq.monto_ves_centavos,
+      monto_usd_centavos: eq.monto_usd_centavos,
+      nota: (patch.nota ?? current.nota).trim().slice(0, 240),
+      actualizado_en: new Date().toISOString(),
+    };
+    await db.movimientos.put(updated);
+    if (current.origen_tipo === 'ABONO_DEUDA' && current.origen_id && nextFecha !== current.fecha) {
+      const abono = await db.abonos_deuda.get(current.origen_id);
+      if (abono) await db.abonos_deuda.put({ ...abono, fecha: nextFecha });
+    }
+    return updated;
+  });
 }
 
 export async function deleteMovimiento(

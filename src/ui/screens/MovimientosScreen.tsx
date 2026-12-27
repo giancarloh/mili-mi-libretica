@@ -21,8 +21,17 @@ interface MovimientosScreenProps {
   onMoveCycle: (delta: -1 | 1) => void;
   onEditMovimiento: (mov: Movimiento) => void;
   onDeleted: (msg: string) => void;
+  onDeleteError: (msg: string) => void;
   onOpenAnotar: () => void;
 }
+
+const ORIGEN_LABELS: Record<Movimiento['origen_tipo'], string> = {
+  MANUAL: '',
+  GASTO_FIJO: 'Gasto fijo',
+  CUOTA: 'Cuota',
+  INICIAL_CUOTA: 'Inicial cuota',
+  ABONO_DEUDA: 'Abono deuda',
+};
 
 export function MovimientosScreen({
   data,
@@ -30,6 +39,7 @@ export function MovimientosScreen({
   onMoveCycle,
   onEditMovimiento,
   onDeleted,
+  onDeleteError,
   onOpenAnotar,
 }: MovimientosScreenProps) {
   const [texto, setTexto] = useState('');
@@ -85,7 +95,7 @@ export function MovimientosScreen({
               : '';
       onDeleted(`Movimiento eliminado.${extra}`);
     } catch (err) {
-      onDeleted(err instanceof Error ? err.message : 'No se pudo eliminar.');
+      onDeleteError(err instanceof Error ? err.message : 'No se pudo eliminar.');
     } finally {
       setDeleting(false);
     }
@@ -194,7 +204,12 @@ export function MovimientosScreen({
           {filtered.map((m) => (
             <li key={m.id} className="list-item">
               <div className="list-main">
-                <p className="list-title">{catMap.get(m.categoria_id) ?? 'Sin categoría'}</p>
+                <p className="list-title">
+                  {catMap.get(m.categoria_id) ?? 'Sin categoría'}{' '}
+                  {ORIGEN_LABELS[m.origen_tipo] && (
+                    <span className="status-pill pill-ok">{ORIGEN_LABELS[m.origen_tipo]}</span>
+                  )}
+                </p>
                 {m.nota && <p className="list-meta">{m.nota}</p>}
                 <p className="list-meta">
                   {formatDateEsVE(m.fecha)} · {METODOS_PAGO_LABELS[m.metodo_pago]} · {m.tipo_tasa}{' '}

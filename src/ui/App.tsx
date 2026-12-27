@@ -32,6 +32,7 @@ export function App({ database = defaultDb, rateProvider = defaultRateProvider }
   const [anotarOpen, setAnotarOpen] = useState(false);
   const [editingMov, setEditingMov] = useState<Movimiento | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [applyingRate, setApplyingRate] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [quickProposal, setQuickProposal] = useState<{
     valor_escala4: number;
@@ -56,8 +57,12 @@ export function App({ database = defaultDb, rateProvider = defaultRateProvider }
 
   async function toggleDiscreto() {
     if (!state.config) return;
-    await updateConfiguracion(database, { modo_discreto: !state.config.modo_discreto });
-    refresh();
+    try {
+      await updateConfiguracion(database, { modo_discreto: !state.config.modo_discreto });
+      refresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'No se pudo cambiar modo discreto.', 'error');
+    }
   }
 
   async function handleQuickSync() {
@@ -76,11 +81,18 @@ export function App({ database = defaultDb, rateProvider = defaultRateProvider }
   }
 
   async function confirmQuickProposal() {
-    if (!quickProposal) return;
-    await applyTasaExterna(database, quickProposal.valor_escala4, quickProposal.fuente_fecha);
-    setQuickProposal(null);
-    refresh();
-    notify('Tasa BCV actualizada.');
+    if (!quickProposal || applyingRate) return;
+    setApplyingRate(true);
+    try {
+      await applyTasaExterna(database, quickProposal.valor_escala4, quickProposal.fuente_fecha);
+      setQuickProposal(null);
+      refresh();
+      notify('Tasa BCV actualizada.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'No se pudo aplicar la tasa.', 'error');
+    } finally {
+      setApplyingRate(false);
+    }
   }
 
   const pendingCount = state.alertas.vencidos.length + state.alertas.proximos.length;
@@ -168,6 +180,7 @@ export function App({ database = defaultDb, rateProvider = defaultRateProvider }
                   refresh();
                   notify(msg);
                 }}
+                onDeleteError={(msg) => notify(msg, 'error')}
                 onOpenAnotar={() => {
                   setEditingMov(null);
                   setAnotarOpen(true);
@@ -253,8 +266,9 @@ export function App({ database = defaultDb, rateProvider = defaultRateProvider }
                 type="button"
                 className="btn btn-primary btn-block"
                 onClick={confirmQuickProposal}
+                disabled={applyingRate}
               >
-                Aplicar tasa
+                {applyingRate ? 'Aplicando...' : 'Aplicar tasa'}
               </button>
             </div>
           </div>

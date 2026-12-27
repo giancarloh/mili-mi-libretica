@@ -12,12 +12,14 @@
 |---|---|---|
 | **Tipado estricto (TS)** | `npm run typecheck` | PASS (`0` errores) |
 | **Linting y seguridad estática** | `npm run lint` | PASS (`0` errores, `0` warnings; `no-eval`, `no-empty` activos) |
-| **Unitarias, Integración y Performance** | `npm test` | PASS — `15` archivos / `44` pruebas en `8,76 s` (`benchmark.test.ts` `5.000` movs + restore en `1.000 ms`) |
-| **Build de producción PWA** | `npm run build` | PASS — `dist/` generado en `2,50 s`, `precache 14 entries (455.75 KiB)` |
-| **Presupuesto de bundle (`NFR-01`)** | `npm run audit:bundle` | PASS — **`132,9 KB gzip`** (`JS 129,3 KB` + `CSS 3,1 KB` + `HTML 0,5 KB`) vs. límite `250 KB` |
-| **E2E móvil + offline + seguridad** | `npm run test:e2e` | PASS — `1/1` suite en `mobile-chromium` (`Pixel 7` + `320×568`), `6,3 s`, `0` errores de consola |
+| **Unitarias, Integración y Performance** | `npm test` | PASS — `15` archivos / `47` pruebas en `9,91 s` (`benchmark.test.ts` `5.000` movs + restore en `1.330 ms`) |
+| **Build de producción PWA** | `npm run build` | PASS — `dist/` generado en `2,35 s`, `precache 14 entries (463.29 KiB)` |
+| **Presupuesto de bundle (`NFR-01`)** | `npm run audit:bundle` | PASS — **`134,8 KB gzip`** (`JS 131,2 KB` + `CSS 3,1 KB` + `HTML 0,5 KB`) vs. límite `250 KB` |
+| **E2E móvil + offline + seguridad** | `npm run test:e2e` | PASS — `1/1` suite en `mobile-chromium` (`Pixel 7` + `320×568`), `6,2 s`, `0` errores de consola |
 | **Auditoría SCA (producción)** | `npm audit --omit=dev` | PASS — `found 0 vulnerabilities` |
+| **Formato de código** | `npm run format:check` | PASS — Prettier limpio en `src/`, `tests/` y `scripts/` |
 | **Revisión XSS / inline styles CSP** | `rg` sobre `src/` | PASS — `0` usos de `dangerouslySetInnerHTML`, `innerHTML` ni `style={` |
+| **Revisión independiente de rama** | Subagente `research` | PASS tras 1 ciclo de corrección — **3 Críticos + 12 Importantes** corregidos y verificados con pruebas `RED → GREEN` |
 | **Validación YAML CI/CD** | `YAML.safe_load_file` | PASS — `ci.yml`, `cd.yml`, `dependabot.yml` válidos |
 
 *(Nota sobre dependencias de desarrollo: `npm audit` total reportó advertencias transitorias de herramientas de build/dev, mientras que dependencias de producción reportan **0 vulnerabilidades**, cumpliendo `NFR-15`. Se gestionarán actualizaciones mediante `.github/dependabot.yml`.)*

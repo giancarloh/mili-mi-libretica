@@ -8,6 +8,7 @@ RUN npm run build
 
 # Stage 2: serve static assets without root privileges
 FROM nginxinc/nginx-unprivileged:1.27-alpine
+COPY infra/security-headers.inc /etc/nginx/conf.d/security-headers.inc
 COPY infra/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 EXPOSE 8080

@@ -87,8 +87,10 @@ export function PendientesScreen({
   const [payMetodo, setPayMetodo] = useState<MetodoPago>('PAGO_MOVIL');
   const [payFecha, setPayFecha] = useState(todayLocalISO());
   const [payError, setPayError] = useState<string | null>(null);
+  const [paySaving, setPaySaving] = useState(false);
 
-  const { config, tasas, gastosFijos, instanciasFijos, comprasCuotas, cuotas, deudas } = data;
+  const { config, ciclo, tasas, gastosFijos, instanciasFijos, comprasCuotas, cuotas, deudas } =
+    data;
   if (!config) return null;
 
   const fijoMap = new Map(gastosFijos.map((f) => [f.id, f]));
@@ -103,32 +105,45 @@ export function PendientesScreen({
     setPayMetodo(action.defaultMetodo);
     setPayFecha(todayLocalISO());
     setPayError(null);
+    setPaySaving(false);
+  }
+
+  function recalcPayAmount(nextMoneda: Moneda, nextTasa: TipoTasa) {
+    if (!payAction) return;
+    setPayError(null);
+    if (nextMoneda === payAction.defaultMoneda) {
+      setPayMontoRaw(centavosToInputString(payAction.defaultMonto));
+      return;
+    }
+    const rate = tasas[nextTasa]?.valor_escala4;
+    if (!rate) {
+      setPayMontoRaw('');
+      setPayError(
+        `Define primero la tasa ${nextTasa === 'BCV' ? 'BCV' : 'Personalizada'} para convertir el monto.`,
+      );
+      return;
+    }
+    const converted =
+      nextMoneda === 'VES'
+        ? convertUsdToVesCentavos(payAction.defaultMonto, rate)
+        : convertVesToUsdCentavos(payAction.defaultMonto, rate);
+    setPayMontoRaw(centavosToInputString(converted));
   }
 
   function switchPayMoneda(next: Moneda) {
-    if (!payAction) return;
     setPayMoneda(next);
-    const rate = tasas[payTasa]?.valor_escala4;
-    if (!rate) return;
-    if (next === payAction.defaultMoneda) {
-      setPayMontoRaw(centavosToInputString(payAction.defaultMonto));
-    } else {
-      const converted =
-        next === 'VES'
-          ? convertUsdToVesCentavos(payAction.defaultMonto, rate)
-          : convertVesToUsdCentavos(payAction.defaultMonto, rate);
-      setPayMontoRaw(centavosToInputString(converted));
-    }
+    recalcPayAmount(next, payTasa);
   }
 
   async function submitPay(e: FormEvent) {
     e.preventDefault();
-    if (!payAction) return;
+    if (!payAction || paySaving) return;
     const monto = parseMontoInputEsVE(payMontoRaw);
     if (!monto) {
       setPayError('Ingresa un monto válido mayor a 0.');
       return;
     }
+    setPaySaving(true);
     try {
       if (payAction.kind === 'FIJO') {
         await confirmarGastoFijo(database, payAction.inst.id, {
@@ -166,6 +181,8 @@ export function PendientesScreen({
       onDataChanged();
     } catch (err) {
       setPayError(err instanceof Error ? err.message : 'No se pudo completar el pago.');
+    } finally {
+      setPaySaving(false);
     }
   }
 
@@ -213,7 +230,10 @@ export function PendientesScreen({
       {tab === 'fijos' && (
         <section className="stack-md" aria-label="Gastos fijos recurrentes">
           <div className="between">
-            <h2 className="section-title">Gastos fijos del ciclo</h2>
+            <div>
+              <h2 className="section-title">Gastos fijos del ciclo</h2>
+              {ciclo && <p className="muted">{ciclo.etiqueta}</p>}
+            </div>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -283,9 +303,16 @@ export function PendientesScreen({
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={async () => {
-                                await omitirInstanciaGastoFijo(database, inst.id);
-                                onDataChanged();
-                                onNotify('Gasto fijo omitido en este ciclo.');
+                                try {
+                                  await omitirInstanciaGastoFijo(database, inst.id);
+                                  onDataChanged();
+                                  onNotify('Gasto fijo omitido en este ciclo.');
+                                } catch (err) {
+                                  onNotify(
+                                    err instanceof Error ? err.message : 'No se pudo omitir.',
+                                    'error',
+                                  );
+                                }
                               }}
                             >
                               Omitir
@@ -312,8 +339,15 @@ export function PendientesScreen({
                             type="button"
                             className="btn btn-secondary btn-sm"
                             onClick={async () => {
-                              await reactivarInstanciaGastoFijo(database, inst.id);
-                              onDataChanged();
+                              try {
+                                await reactivarInstanciaGastoFijo(database, inst.id);
+                                onDataChanged();
+                              } catch (err) {
+                                onNotify(
+                                  err instanceof Error ? err.message : 'No se pudo reactivar.',
+                                  'error',
+                                );
+                              }
                             }}
                           >
                             Reactivar
@@ -609,6 +643,7 @@ export function PendientesScreen({
         open={payAction !== null}
         title={payAction?.title ?? 'Registrar pago'}
         onClose={() => setPayAction(null)}
+        dismissOnBackdrop={false}
       >
         {payAction && (
           <form className="form-stack" onSubmit={submitPay} noValidate>
@@ -624,7 +659,7 @@ export function PendientesScreen({
                   inputMode="decimal"
                   value={payMontoRaw}
                   onChange={(e) => setPayMontoRaw(e.target.value)}
-                  autoFocus
+                  data-autofocus
                 />
               </div>
               <div className="segmented" role="group" aria-label="Moneda de pago">
@@ -655,7 +690,11 @@ export function PendientesScreen({
                   id="pay-tasa"
                   className="select"
                   value={payTasa}
-                  onChange={(e) => setPayTasa(e.target.value as TipoTasa)}
+                  onChange={(e) => {
+                    const nextTasa = e.target.value as TipoTasa;
+                    setPayTasa(nextTasa);
+                    recalcPayAmount(payMoneda, nextTasa);
+                  }}
                 >
                   <option value="BCV">BCV</option>
                   <option value="PERSONALIZADA">Personalizada</option>
@@ -696,8 +735,8 @@ export function PendientesScreen({
                 {payError}
               </p>
             )}
-            <button type="submit" className="btn btn-primary btn-block">
-              Confirmar
+            <button type="submit" className="btn btn-primary btn-block" disabled={paySaving}>
+              {paySaving ? 'Guardando...' : 'Confirmar'}
             </button>
           </form>
         )}

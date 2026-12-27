@@ -44,15 +44,26 @@ function pad2(n: number): string {
 function parseISO(dateISO: string): { y: number; m: number; d: number } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateISO);
   if (!match) throw new Error(`Fecha ISO inválida: ${dateISO}`);
-  return {
-    y: Number(match[1]),
-    m: Number(match[2]),
-    d: Number(match[3]),
-  };
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (m < 1 || m > 12 || d < 1 || d > getDaysInMonth(y, m)) {
+    throw new Error(`Fecha calendario inválida: ${dateISO}`);
+  }
+  return { y, m, d };
 }
 
 function toISO(y: number, m: number, d: number): string {
   return `${y}-${pad2(m)}-${pad2(d)}`;
+}
+
+export function isValidIsoDate(dateISO: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateISO);
+  if (!match) return false;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  return m >= 1 && m <= 12 && d >= 1 && d <= getDaysInMonth(y, m);
 }
 
 export function todayLocalISO(now: Date = new Date()): string {
@@ -171,7 +182,12 @@ export function resolveFixedDueDatesInCycle(
       candidates.push(candidate);
     }
     if (frecuencia === 'QUINCENAL') {
-      const altDay = safeDay <= 15 ? Math.min(safeDay + 15, days) : Math.max(1, safeDay - 15);
+      const altDay =
+        safeDay >= 29
+          ? 15
+          : safeDay <= 15
+            ? Math.min(safeDay + 15, days)
+            : Math.max(1, safeDay - 15);
       const alt = toISO(cursor.y, cursor.m, altDay);
       if (alt >= ciclo.inicio && alt <= ciclo.fin && !candidates.includes(alt)) {
         candidates.push(alt);

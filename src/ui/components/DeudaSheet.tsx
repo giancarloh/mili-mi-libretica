@@ -21,13 +21,17 @@ export function DeudaSheet({ open, database, onClose, onSaved }: DeudaSheetProps
   const [fechaObjetivo, setFechaObjetivo] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  const [saving, setSaving] = useState(false);
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     const monto = parseMontoInputEsVE(montoRaw);
     if (!monto) {
       setError('Ingresa un monto válido mayor a 0.');
       return;
     }
+    setSaving(true);
     try {
       await createDeuda(database, {
         direccion,
@@ -46,11 +50,13 @@ export function DeudaSheet({ open, database, onClose, onSaved }: DeudaSheetProps
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar.');
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
-    <Sheet open={open} title="Nueva deuda o fiado" onClose={onClose}>
+    <Sheet open={open} title="Nueva deuda o fiado" onClose={onClose} dismissOnBackdrop={false}>
       <form className="form-stack" onSubmit={handleSubmit} noValidate>
         <div className="segmented" role="group" aria-label="Tipo de deuda">
           <button
@@ -82,7 +88,7 @@ export function DeudaSheet({ open, database, onClose, onSaved }: DeudaSheetProps
             placeholder="Ej. Bodega La Esquina"
             value={contraparte}
             onChange={(e) => setContraparte(e.target.value)}
-            autoFocus
+            data-autofocus
           />
         </div>
         <div className="field">
@@ -145,8 +151,8 @@ export function DeudaSheet({ open, database, onClose, onSaved }: DeudaSheetProps
             {error}
           </p>
         )}
-        <button type="submit" className="btn btn-primary btn-block">
-          Guardar registro
+        <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
+          {saving ? 'Guardando...' : 'Guardar registro'}
         </button>
       </form>
     </Sheet>

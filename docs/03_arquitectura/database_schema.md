@@ -197,7 +197,7 @@ Diseñados específicamente para cumplir `NFR-04` (`p95 <= 100 ms` con `5.000` r
 | `topes_categoria` | `id, &[ciclo_clave+categoria_id], ciclo_clave` | Evita duplicar tope para misma categoría y ciclo. |
 | `movimientos` | `id, fecha, [fecha+tipo], categoria_id, metodo_pago, [origen_tipo+origen_id]` | Filtrado por rango de fechas del ciclo (`between(inicio, fin)`), filtros combinados y reversión rápida desde entidad vinculada. |
 | `gastos_fijos` | `id, activo` | Generación idempotente de instancias al abrir un ciclo. |
-| `instancias_gastos_fijos` | `id, &[gasto_fijo_id+ciclo_clave], ciclo_clave, [estado+fecha_vencimiento], movimiento_id` | Unicidad por fijo+ciclo (`RD-05`) y consulta de alertas de vencimiento. |
+| `instancias_gastos_fijos` | `id, &[gasto_fijo_id+fecha_vencimiento], ciclo_clave, [estado+fecha_vencimiento], movimiento_id` | Unicidad por fijo+fecha (`RD-05`, soporta `QUINCENAL` en ciclo mensual) y consulta de alertas de vencimiento. |
 | `compras_cuotas` | `id, fecha_compra` | Listado cronológico de compras financiadas. |
 | `cuotas` | `id, compra_cuotas_id, [estado+fecha_vencimiento], movimiento_id` | Alertas de vencimientos próximos/vencidos (`US-14`). |
 | `deudas_fiado` | `id, estado, direccion, fecha_objetivo` | Filtrado entre *Lo que debo* / *Lo que me deben* y pendientes. |

@@ -67,12 +67,19 @@ export function LibretaScreen({
   }, [config]);
 
   useEffect(() => {
-    if (resumen?.presupuesto_global_centavos != null) {
-      setPresInput(centavosToInputString(resumen.presupuesto_global_centavos));
-    }
-  }, [resumen?.presupuesto_global_centavos]);
+    setPresInput(
+      resumen?.presupuesto_global_centavos != null
+        ? centavosToInputString(resumen.presupuesto_global_centavos)
+        : '',
+    );
+  }, [resumen?.presupuesto_global_centavos, ciclo?.clave]);
 
   if (!config || !ciclo) return null;
+
+  const activeGastoCats = categorias.filter((c) => c.tipo === 'GASTO' && !c.archivada);
+  const effectiveTopeCatId = activeGastoCats.some((c) => c.id === topeCatId)
+    ? topeCatId
+    : (activeGastoCats[0]?.id ?? '');
 
   async function saveManual(tipo: TipoTasa, raw: string) {
     const parsed = parseTasaInputEsVE(raw);
@@ -80,9 +87,13 @@ export function LibretaScreen({
       onNotify('Ingresa una tasa válida mayor a 0.', 'error');
       return;
     }
-    await saveTasaManual(database, tipo, parsed);
-    onDataChanged();
-    onNotify(`Tasa ${tipo === 'BCV' ? 'BCV' : 'Personalizada'} guardada.`);
+    try {
+      await saveTasaManual(database, tipo, parsed);
+      onDataChanged();
+      onNotify(`Tasa ${tipo === 'BCV' ? 'BCV' : 'Personalizada'} guardada.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'No se pudo guardar la tasa.', 'error');
+    }
   }
 
   async function handleSyncBcv() {
@@ -103,10 +114,14 @@ export function LibretaScreen({
 
   async function handleApplyProposal() {
     if (!proposal) return;
-    await applyTasaExterna(database, proposal.valor_escala4, proposal.fuente_fecha);
-    setProposal(null);
-    onDataChanged();
-    onNotify('Tasa BCV actualizada.');
+    try {
+      await applyTasaExterna(database, proposal.valor_escala4, proposal.fuente_fecha);
+      setProposal(null);
+      onDataChanged();
+      onNotify('Tasa BCV actualizada.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'No se pudo aplicar la tasa.', 'error');
+    }
   }
 
   async function handleSavePresupuesto(e: FormEvent) {
@@ -117,23 +132,37 @@ export function LibretaScreen({
       onNotify('Monto de presupuesto inválido.', 'error');
       return;
     }
-    await setPresupuestoGlobal(database, ciclo.clave, val, config.moneda_referencia);
-    onDataChanged();
-    onNotify('Presupuesto del ciclo actualizado.');
+    try {
+      await setPresupuestoGlobal(database, ciclo.clave, val, config.moneda_referencia);
+      onDataChanged();
+      onNotify('Presupuesto del ciclo actualizado.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'No se pudo guardar el presupuesto.', 'error');
+    }
   }
 
   async function handleSaveTope(e: FormEvent) {
     e.preventDefault();
-    if (!config || !ciclo) return;
+    if (!config || !ciclo || !effectiveTopeCatId) return;
     const val = topeMontoRaw.trim() === '' ? null : parseMontoInputEsVE(topeMontoRaw);
     if (topeMontoRaw.trim() !== '' && val === null) {
       onNotify('Monto de tope inválido.', 'error');
       return;
     }
-    await setTopeCategoria(database, ciclo.clave, topeCatId, val, config.moneda_referencia);
-    setTopeMontoRaw('');
-    onDataChanged();
-    onNotify('Tope por categoría guardado.');
+    try {
+      await setTopeCategoria(
+        database,
+        ciclo.clave,
+        effectiveTopeCatId,
+        val,
+        config.moneda_referencia,
+      );
+      setTopeMontoRaw('');
+      onDataChanged();
+      onNotify('Tope por categoría guardado.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'No se pudo guardar el tope.', 'error');
+    }
   }
 
   async function handleAddCat(e: FormEvent) {
@@ -370,20 +399,18 @@ export function LibretaScreen({
           <label htmlFor="tope-cat" className="field-label">
             Tope por categoría ({config.moneda_referencia === 'USD' ? 'USD' : 'Bs.'})
           </label>
-          <div className="row">
+          <div className="row-wrap">
             <select
               id="tope-cat"
               className="select"
-              value={topeCatId}
+              value={effectiveTopeCatId}
               onChange={(e) => setTopeCatId(e.target.value)}
             >
-              {categorias
-                .filter((c) => c.tipo === 'GASTO' && !c.archivada)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
-                  </option>
-                ))}
+              {activeGastoCats.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre}
+                </option>
+              ))}
             </select>
             <input
               className="input tabular"
@@ -394,7 +421,7 @@ export function LibretaScreen({
               value={topeMontoRaw}
               onChange={(e) => setTopeMontoRaw(e.target.value)}
             />
-            <button type="submit" className="btn btn-secondary">
+            <button type="submit" className="btn btn-secondary btn-block">
               Fijar
             </button>
           </div>
@@ -404,7 +431,7 @@ export function LibretaScreen({
       <section className="card stack-md" aria-label="Categorías">
         <h2 className="section-title">Categorías</h2>
         <form className="stack-sm" onSubmit={handleAddCat}>
-          <div className="row">
+          <div className="row-wrap">
             <input
               className="input"
               type="text"
@@ -423,7 +450,7 @@ export function LibretaScreen({
               <option value="GASTO">Gasto</option>
               <option value="INGRESO">Ingreso</option>
             </select>
-            <button type="submit" className="btn btn-secondary">
+            <button type="submit" className="btn btn-secondary btn-block">
               Crear
             </button>
           </div>
