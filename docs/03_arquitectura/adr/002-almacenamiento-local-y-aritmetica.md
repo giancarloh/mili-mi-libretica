@@ -1,6 +1,6 @@
 # ADR-002: Almacenamiento Local (`IndexedDB` + `Dexie`) y Aritmética Exacta en Enteros
 
-- **Estado:** Propuesto (pendiente de aprobación en Gate 3)
+- **Estado:** Aprobado (Gate 3)
 - **Fecha:** 2026-12-27
 - **Contexto relacionado:** `RD-01`, `RD-02`, `RD-07`, `NFR-01`, `NFR-04` (`p95 <= 100 ms`), `NFR-17` (`10.000` movimientos en `<= 10 MB`), `NFR-19` (`RPO = 0` local), `NFR-21` (migraciones).
 

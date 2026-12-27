@@ -1,6 +1,6 @@
 # ADR-001: Stack Tecnológico Cliente y Build
 
-- **Estado:** Propuesto (pendiente de aprobación en Gate 3)
+- **Estado:** Aprobado (Gate 3)
 - **Fecha:** 2026-12-27
 - **Contexto relacionado:** `NFR-01` (`<= 250 KB` gzip), `NFR-02` (`LCP <= 2,5 s` / `<= 1,0 s` offline), `NFR-03` (`INP <= 200 ms`), `NFR-22` (WCAG 2.1 AA), `NFR-24` (Chrome Android / Safari iOS).
 

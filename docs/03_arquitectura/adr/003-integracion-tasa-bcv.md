@@ -1,6 +1,6 @@
 # ADR-003: Integración Opcional con DolarApi Venezuela para Tasa BCV
 
-- **Estado:** Propuesto (pendiente de aprobación en Gate 3)
+- **Estado:** Aprobado (Gate 3)
 - **Fecha:** 2026-12-27
 - **Contexto relacionado:** `US-02`, `R-02`, `NFR-09` (timeout `<= 6 s`), `NFR-10` (`0` PII saliente), `NFR-11` (`CSP connect-src`), `NFR-14`.
 
