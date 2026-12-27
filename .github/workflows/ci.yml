@@ -51,7 +51,7 @@ jobs:
           npm run test:e2e
 
       - name: Upload immutable dist artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mili-dist
           path: dist
