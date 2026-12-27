@@ -12,4 +12,8 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   - `docs/01_planificacion/project_charter.md`
   - `docs/01_planificacion/mvp_scope.md`
   - `docs/01_planificacion/risk_matrix.md`
+- Entregables de **Fase 2 (Análisis de Requisitos)**:
+  - `docs/02_requisitos/domain_glossary.md`
+  - `docs/02_requisitos/functional_requirements.md`
+  - `docs/02_requisitos/non_functional_requirements.md`
 - `README.md` y `.gitignore` iniciales.

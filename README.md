@@ -4,17 +4,20 @@ PWA *local-first* y *mobile-first* para llevar el control cotidiano de gastos de
 
 ## Estado del proyecto
 
-**Fase actual:** Fase 1 — Planificación y Viabilidad (en revisión de *Gate 1*).
+**Fase actual:** Fase 2 — Análisis de Requisitos (en revisión de *Gate 2*).
 
 Siguiendo la regla de oro del Playbook SDLC, **no se ha seleccionado stack tecnológico ni escrito código de producción** hasta completar y aprobar las Fases 1, 2 y 3.
 
 ## Documentación
 
-- **Fase 1 — Planificación y Viabilidad**
+- **Fase 1 — Planificación y Viabilidad** *(Gate 1 aprobado)*
   - [Project Charter](docs/01_planificacion/project_charter.md)
   - [Alcance del MVP](docs/01_planificacion/mvp_scope.md)
   - [Matriz de Riesgos](docs/01_planificacion/risk_matrix.md)
-- **Fase 2 — Análisis de Requisitos:** pendiente de aprobación de Gate 1 (`docs/02_requisitos/`)
+- **Fase 2 — Análisis de Requisitos** *(Gate 2 en revisión)*
+  - [Glosario de Dominio y Reglas](docs/02_requisitos/domain_glossary.md)
+  - [Requisitos Funcionales (Gherkin + MoSCoW)](docs/02_requisitos/functional_requirements.md)
+  - [Requisitos No Funcionales (NFRs)](docs/02_requisitos/non_functional_requirements.md)
 - **Fase 3 — UX/UI y Arquitectura:** pendiente de aprobación de Gate 2 (`docs/03_arquitectura/`)
 - **Fases 4–8 — Desarrollo, QA, Documentación viva, CI/CD y Observabilidad:** pendientes de Gate 3.
 
