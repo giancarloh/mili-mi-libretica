@@ -61,7 +61,7 @@ jobs:
           fi
 
       - name: Deploy immutable dist/ to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         env:
           CF_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'mili-mi-libretica' }}
         with:
