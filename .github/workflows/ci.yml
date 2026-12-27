@@ -1,0 +1,58 @@
+name: CI — Mili (Mi Libretica)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Security audit (production dependencies, NFR-15)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Lint and format check
+        run: |
+          npm run lint
+          npm run format:check
+
+      - name: TypeScript strict typecheck
+        run: npm run typecheck
+
+      - name: Unit, integration and performance tests
+        run: npm test
+
+      - name: Build immutable static artifact (dist/)
+        run: npm run build
+
+      - name: Check NFR-01 bundle budget (<= 250 KB gzip)
+        run: npm run audit:bundle
+
+      - name: Install Playwright Chromium and run E2E tests
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - name: Upload immutable dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mili-dist
+          path: dist
+          retention-days: 14
