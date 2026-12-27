@@ -14,5 +14,13 @@ export async function readFileAsText(file: File, maxBytes: number): Promise<stri
   if (file.size > maxBytes) {
     throw new Error('El archivo excede el tamaño máximo permitido de 25 MB.');
   }
-  return await file.text();
+  if (typeof file.text === 'function') {
+    return await file.text();
+  }
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+    reader.readAsText(file, 'utf-8');
+  });
 }

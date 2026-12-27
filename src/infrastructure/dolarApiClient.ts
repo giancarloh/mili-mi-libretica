@@ -51,7 +51,9 @@ export class DolarApiClient implements RateProvider {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         logEvent('WARN', 'bcv_fetch_timeout', { timeoutMs: this.timeoutMs });
-        throw new Error('Se agotó el tiempo de espera. Revisa tu conexión o escribe la tasa manualmente.');
+        throw new Error(
+          'Se agotó el tiempo de espera. Revisa tu conexión o escribe la tasa manualmente.',
+        );
       }
       if (err instanceof Error) throw err;
       throw new Error('No se pudo actualizar la tasa en este momento.');

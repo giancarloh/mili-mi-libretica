@@ -3,8 +3,17 @@ import { createDb, type MiliDB } from '../../src/infrastructure/db';
 import { ensureInitialSeed } from '../../src/infrastructure/seed';
 import { saveTasaManual, fetchBcvProposal, listHistorialTasas } from '../../src/application/tasas';
 import { createCategoria, toggleArchivarCategoria } from '../../src/application/categorias';
-import { createMovimiento, deleteMovimiento, updateMovimiento } from '../../src/application/movimientos';
-import { createCompraEnCuotas, createDeuda, pagarCuota, registrarAbonoDeuda } from '../../src/application/compromisos';
+import {
+  createMovimiento,
+  deleteMovimiento,
+  updateMovimiento,
+} from '../../src/application/movimientos';
+import {
+  createCompraEnCuotas,
+  createDeuda,
+  pagarCuota,
+  registrarAbonoDeuda,
+} from '../../src/application/compromisos';
 
 describe('rates, categories, movements & atomic reversal (US-01..US-06, RD-01, RD-07)', () => {
   let db: MiliDB;
@@ -69,7 +78,9 @@ describe('rates, categories, movements & atomic reversal (US-01..US-06, RD-01, R
   });
 
   it('rejects duplicate category names (case-insensitive) and archives without losing history', async () => {
-    await expect(createCategoria(db, { nombre: '  mercado / alimentos ', tipo: 'GASTO' })).rejects.toThrow();
+    await expect(
+      createCategoria(db, { nombre: '  mercado / alimentos ', tipo: 'GASTO' }),
+    ).rejects.toThrow();
     const custom = await createCategoria(db, { nombre: 'Mascotas', tipo: 'GASTO' });
     await toggleArchivarCategoria(db, custom.id, true);
     const reloaded = await db.categorias.get(custom.id);
@@ -119,7 +130,9 @@ describe('rates, categories, movements & atomic reversal (US-01..US-06, RD-01, R
 
     // Rate jumps from 50 to 100 before deletion!
     await saveTasaManual(db, 'BCV', 1000000);
-    await expect(updateMovimiento(db, abonoRes.movimiento.id, { monto_original_centavos: 60000 })).rejects.toThrow(/revi[eé]rt/i);
+    await expect(
+      updateMovimiento(db, abonoRes.movimiento.id, { monto_original_centavos: 60000 }),
+    ).rejects.toThrow(/revi[eé]rt/i);
     const rev = await deleteMovimiento(db, abonoRes.movimiento.id);
     expect(rev.reverted).toBe('ABONO_DEUDA');
 

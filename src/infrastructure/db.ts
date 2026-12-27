@@ -40,8 +40,7 @@ export class MiliDB extends Dexie {
       categorias: 'id, tipo, archivada, orden',
       presupuestos_ciclo: 'id, &ciclo_clave',
       topes_categoria: 'id, &[ciclo_clave+categoria_id], ciclo_clave',
-      movimientos:
-        'id, fecha, [fecha+tipo], categoria_id, metodo_pago, [origen_tipo+origen_id]',
+      movimientos: 'id, fecha, [fecha+tipo], categoria_id, metodo_pago, [origen_tipo+origen_id]',
       gastos_fijos: 'id, activo',
       instancias_gastos_fijos:
         'id, &[gasto_fijo_id+ciclo_clave], ciclo_clave, [estado+fecha_vencimiento], movimiento_id',

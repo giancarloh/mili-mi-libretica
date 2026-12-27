@@ -14,7 +14,12 @@ import {
   registrarAbonoDeuda,
 } from '../../src/application/compromisos';
 import { createMovimiento } from '../../src/application/movimientos';
-import { getAlertasVencimiento, getCicloResumen, setPresupuestoGlobal, setTopeCategoria } from '../../src/application/resumen';
+import {
+  getAlertasVencimiento,
+  getCicloResumen,
+  setPresupuestoGlobal,
+  setTopeCategoria,
+} from '../../src/application/resumen';
 
 describe('compromisos, resumen & RD-03..RD-06', () => {
   let db: MiliDB;
@@ -45,7 +50,10 @@ describe('compromisos, resumen & RD-03..RD-06', () => {
       ensureInstanciasFijosForCiclo(db, ciclo),
       ensureInstanciasFijosForCiclo(db, ciclo),
     ]);
-    const instancias = await db.instancias_gastos_fijos.where('gasto_fijo_id').equals(fijo.id).toArray();
+    const instancias = await db.instancias_gastos_fijos
+      .where('gasto_fijo_id')
+      .equals(fijo.id)
+      .toArray();
     expect(instancias).toHaveLength(1);
     expect(instancias[0]!.estado).toBe('POR_CONFIRMAR');
 

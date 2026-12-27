@@ -40,18 +40,18 @@ describe('DolarApiClient (ADR-003, NFR-09, NFR-10)', () => {
 
   it('rejects HTTP errors, invalid JSON, and zero/null values cleanly', async () => {
     const client500 = new DolarApiClient({
-      fetchImpl: vi.fn().mockResolvedValue(new Response('err', { status: 500 })) as unknown as typeof fetch,
+      fetchImpl: vi
+        .fn()
+        .mockResolvedValue(new Response('err', { status: 500 })) as unknown as typeof fetch,
     });
     await expect(client500.fetchOficialBcv()).rejects.toThrow();
 
     const clientBad = new DolarApiClient({
-      fetchImpl: vi
-        .fn()
-        .mockResolvedValue(
-          new Response(JSON.stringify({ promedio: 0, fechaActualizacion: '2026-12-27T12:00:00Z' }), {
-            status: 200,
-          }),
-        ) as unknown as typeof fetch,
+      fetchImpl: vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ promedio: 0, fechaActualizacion: '2026-12-27T12:00:00Z' }), {
+          status: 200,
+        }),
+      ) as unknown as typeof fetch,
     });
     await expect(clientBad.fetchOficialBcv()).rejects.toThrow();
   });

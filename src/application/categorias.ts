@@ -17,7 +17,8 @@ export async function createCategoria(
 ): Promise<Categoria> {
   const clean = normalizeName(input.nombre);
   if (!clean) throw new Error('El nombre de la categoría es obligatorio.');
-  if (clean.length > 50) throw new Error('El nombre de la categoría no debe pasar de 50 caracteres.');
+  if (clean.length > 50)
+    throw new Error('El nombre de la categoría no debe pasar de 50 caracteres.');
 
   const all = await db.categorias.toArray();
   const duplicate = all.some(
@@ -26,7 +27,9 @@ export async function createCategoria(
   if (duplicate) {
     throw new Error(`Ya existe la categoría "${clean}".`);
   }
-  const maxOrder = all.filter((c) => c.tipo === input.tipo).reduce((m, c) => Math.max(m, c.orden), 0);
+  const maxOrder = all
+    .filter((c) => c.tipo === input.tipo)
+    .reduce((m, c) => Math.max(m, c.orden), 0);
   const cat: Categoria = {
     id: generateId(),
     nombre: clean,
@@ -42,7 +45,8 @@ export async function createCategoria(
 export async function renameCategoria(db: MiliDB, id: string, nombre: string): Promise<Categoria> {
   const clean = normalizeName(nombre);
   if (!clean) throw new Error('El nombre de la categoría es obligatorio.');
-  if (clean.length > 50) throw new Error('El nombre de la categoría no debe pasar de 50 caracteres.');
+  if (clean.length > 50)
+    throw new Error('El nombre de la categoría no debe pasar de 50 caracteres.');
 
   const current = await db.categorias.get(id);
   if (!current) throw new Error('Categoría no encontrada.');

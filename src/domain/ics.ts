@@ -11,7 +11,10 @@ function toIcsDate(dateISO: string): string {
 }
 
 function toIcsStamp(now: Date): string {
-  return now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  return now
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z');
 }
 
 export function buildReminderIcs(params: {

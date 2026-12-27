@@ -1,9 +1,4 @@
-import {
-  APP_ID,
-  SCHEMA_VERSION,
-  type ConfiguracionApp,
-  type RespaldoJSON,
-} from '../domain/models';
+import { APP_ID, SCHEMA_VERSION, type ConfiguracionApp, type RespaldoJSON } from '../domain/models';
 import type { MiliDB } from '../infrastructure/db';
 import { getConfiguracion } from './tasas';
 
@@ -147,7 +142,10 @@ export async function restoreBackup(
       if (!existing) await db.tasas_activas.add(tasa);
     }
     for (const pres of d.presupuestos_ciclo) {
-      const byClave = await db.presupuestos_ciclo.where('ciclo_clave').equals(pres.ciclo_clave).first();
+      const byClave = await db.presupuestos_ciclo
+        .where('ciclo_clave')
+        .equals(pres.ciclo_clave)
+        .first();
       if (!byClave) await db.presupuestos_ciclo.add(pres);
     }
     for (const tope of d.topes_categoria) {

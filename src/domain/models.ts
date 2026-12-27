@@ -14,12 +14,7 @@ export type EstadoInstanciaFijo = 'POR_CONFIRMAR' | 'PAGADO' | 'OMITIDO';
 export type EstadoCuota = 'PENDIENTE' | 'PAGADA';
 export type DireccionDeuda = 'DEBO' | 'ME_DEBEN';
 export type EstadoDeuda = 'PENDIENTE' | 'PARCIAL' | 'SALDADA';
-export type OrigenMovimiento =
-  | 'MANUAL'
-  | 'GASTO_FIJO'
-  | 'CUOTA'
-  | 'ABONO_DEUDA'
-  | 'INICIAL_CUOTA';
+export type OrigenMovimiento = 'MANUAL' | 'GASTO_FIJO' | 'CUOTA' | 'ABONO_DEUDA' | 'INICIAL_CUOTA';
 
 export type MetodoPago =
   | 'PAGO_MOVIL'

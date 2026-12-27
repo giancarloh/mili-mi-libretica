@@ -1,8 +1,4 @@
-import {
-  LIMITE_MAX_MONTO_CENTAVOS,
-  LIMITE_MAX_TASA_ESCALA4,
-  type Moneda,
-} from './models';
+import { LIMITE_MAX_MONTO_CENTAVOS, LIMITE_MAX_TASA_ESCALA4, type Moneda } from './models';
 
 const RATE_SCALE = 10_000n;
 

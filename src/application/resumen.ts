@@ -65,7 +65,10 @@ export async function getCicloResumen(
       db.topes_categoria.where('ciclo_clave').equals(ciclo.clave).toArray(),
       db.instancias_gastos_fijos.where('ciclo_clave').equals(ciclo.clave).toArray(),
       db.gastos_fijos.toArray(),
-      db.cuotas.where('[estado+fecha_vencimiento]').between(['PENDIENTE', ciclo.inicio], ['PENDIENTE', ciclo.fin], true, true).toArray(),
+      db.cuotas
+        .where('[estado+fecha_vencimiento]')
+        .between(['PENDIENTE', ciclo.inicio], ['PENDIENTE', ciclo.fin], true, true)
+        .toArray(),
       db.tasas_activas.toArray(),
     ]);
 

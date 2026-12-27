@@ -1,11 +1,5 @@
 import type { CicloInfo } from '../domain/cycles';
-import type {
-  MetodoPago,
-  Moneda,
-  Movimiento,
-  TipoMovimiento,
-  TipoTasa,
-} from '../domain/models';
+import type { MetodoPago, Moneda, Movimiento, TipoMovimiento, TipoTasa } from '../domain/models';
 import { calcularEquivalentes } from '../domain/money';
 import type { MiliDB } from '../infrastructure/db';
 import { generateId } from './ids';
@@ -52,7 +46,11 @@ export async function createMovimiento(
     throw new Error('La tasa aplicada debe ser mayor a 0.');
   }
 
-  const eq = calcularEquivalentes(input.monto_original_centavos, input.moneda_original, tasaEscala4);
+  const eq = calcularEquivalentes(
+    input.monto_original_centavos,
+    input.moneda_original,
+    tasaEscala4,
+  );
   const now = new Date().toISOString();
   const mov: Movimiento = {
     id: generateId(),
@@ -229,5 +227,7 @@ export async function listMovimientosByCiclo(
       if (textQuery && !m.nota.toLowerCase().includes(textQuery)) return false;
       return true;
     })
-    .sort((a, b) => (a.fecha !== b.fecha ? (a.fecha < b.fecha ? 1 : -1) : b.creado_en.localeCompare(a.creado_en)));
+    .sort((a, b) =>
+      a.fecha !== b.fecha ? (a.fecha < b.fecha ? 1 : -1) : b.creado_en.localeCompare(a.creado_en),
+    );
 }

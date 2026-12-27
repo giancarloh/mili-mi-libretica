@@ -1,5 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import './ui/styles/tokens.css';
+import './ui/styles/global.css';
+import { App } from './ui/App';
 
 const rootEl = document.getElementById('root');
 if (!rootEl) {
@@ -8,8 +11,6 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    <main>
-      <h1>Mili — Mi Libretica</h1>
-    </main>
+    <App />
   </StrictMode>,
 );

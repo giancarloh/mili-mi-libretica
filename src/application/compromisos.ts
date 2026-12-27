@@ -13,17 +13,18 @@ import type {
   Movimiento,
   TipoTasa,
 } from '../domain/models';
-import { calcularEquivalentes, convertUsdToVesCentavos, convertVesToUsdCentavos } from '../domain/money';
+import {
+  calcularEquivalentes,
+  convertUsdToVesCentavos,
+  convertVesToUsdCentavos,
+} from '../domain/money';
 import type { MiliDB } from '../infrastructure/db';
 import { generateId } from './ids';
 
-async function resolveTasa(
-  db: MiliDB,
-  tipo: TipoTasa,
-  override?: number,
-): Promise<number> {
+async function resolveTasa(db: MiliDB, tipo: TipoTasa, override?: number): Promise<number> {
   if (override !== undefined) {
-    if (!Number.isInteger(override) || override <= 0) throw new Error('La tasa debe ser mayor a 0.');
+    if (!Number.isInteger(override) || override <= 0)
+      throw new Error('La tasa debe ser mayor a 0.');
     return override;
   }
   const active = await db.tasas_activas.get(tipo);
@@ -141,37 +142,44 @@ export async function confirmarGastoFijo(
   const eq = calcularEquivalentes(input.monto_original_centavos, input.moneda_original, tasa);
   const now = new Date().toISOString();
 
-  return await db.transaction('rw', db.instancias_gastos_fijos, db.gastos_fijos, db.movimientos, async () => {
-    const inst = await db.instancias_gastos_fijos.get(instanciaId);
-    if (!inst) throw new Error('Instancia de gasto fijo no encontrada.');
-    if (inst.estado === 'PAGADO') throw new Error('Este gasto fijo ya fue confirmado como pagado.');
-    const fijo = await db.gastos_fijos.get(inst.gasto_fijo_id);
-    const mov: Movimiento = {
-      id: generateId(),
-      tipo: 'GASTO',
-      fecha: input.fecha,
-      categoria_id: fijo?.categoria_id ?? 'cat-servicios',
-      metodo_pago: input.metodo_pago,
-      monto_original_centavos: input.monto_original_centavos,
-      moneda_original: input.moneda_original,
-      tipo_tasa: input.tipo_tasa,
-      tasa_aplicada_escala4: tasa,
-      monto_ves_centavos: eq.monto_ves_centavos,
-      monto_usd_centavos: eq.monto_usd_centavos,
-      nota: (input.nota?.trim() || fijo?.concepto || 'Gasto fijo').slice(0, 240),
-      origen_tipo: 'GASTO_FIJO',
-      origen_id: inst.id,
-      creado_en: now,
-      actualizado_en: now,
-    };
-    await db.movimientos.add(mov);
-    await db.instancias_gastos_fijos.put({
-      ...inst,
-      estado: 'PAGADO',
-      movimiento_id: mov.id,
-    });
-    return mov;
-  });
+  return await db.transaction(
+    'rw',
+    db.instancias_gastos_fijos,
+    db.gastos_fijos,
+    db.movimientos,
+    async () => {
+      const inst = await db.instancias_gastos_fijos.get(instanciaId);
+      if (!inst) throw new Error('Instancia de gasto fijo no encontrada.');
+      if (inst.estado === 'PAGADO')
+        throw new Error('Este gasto fijo ya fue confirmado como pagado.');
+      const fijo = await db.gastos_fijos.get(inst.gasto_fijo_id);
+      const mov: Movimiento = {
+        id: generateId(),
+        tipo: 'GASTO',
+        fecha: input.fecha,
+        categoria_id: fijo?.categoria_id ?? 'cat-servicios',
+        metodo_pago: input.metodo_pago,
+        monto_original_centavos: input.monto_original_centavos,
+        moneda_original: input.moneda_original,
+        tipo_tasa: input.tipo_tasa,
+        tasa_aplicada_escala4: tasa,
+        monto_ves_centavos: eq.monto_ves_centavos,
+        monto_usd_centavos: eq.monto_usd_centavos,
+        nota: (input.nota?.trim() || fijo?.concepto || 'Gasto fijo').slice(0, 240),
+        origen_tipo: 'GASTO_FIJO',
+        origen_id: inst.id,
+        creado_en: now,
+        actualizado_en: now,
+      };
+      await db.movimientos.add(mov);
+      await db.instancias_gastos_fijos.put({
+        ...inst,
+        estado: 'PAGADO',
+        movimiento_id: mov.id,
+      });
+      return mov;
+    },
+  );
 }
 
 export async function omitirInstanciaGastoFijo(db: MiliDB, instanciaId: string): Promise<void> {
@@ -225,7 +233,11 @@ export async function createCompraEnCuotas(
   return await db.transaction('rw', db.compras_cuotas, db.cuotas, db.movimientos, async () => {
     let movInicial: Movimiento | null = null;
     if (input.monto_inicial_centavos > 0 && tasaInicial !== null) {
-      const eq = calcularEquivalentes(input.monto_inicial_centavos, input.moneda_anclaje, tasaInicial);
+      const eq = calcularEquivalentes(
+        input.monto_inicial_centavos,
+        input.moneda_anclaje,
+        tasaInicial,
+      );
       movInicial = {
         id: generateId(),
         tipo: 'GASTO',
