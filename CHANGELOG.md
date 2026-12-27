@@ -16,4 +16,11 @@ El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1
   - `docs/02_requisitos/domain_glossary.md`
   - `docs/02_requisitos/functional_requirements.md`
   - `docs/02_requisitos/non_functional_requirements.md`
+- Entregables de **Fase 3 (Diseño UX/UI y Arquitectura)**:
+  - `docs/03_arquitectura/ux_flows.md`
+  - `docs/03_arquitectura/architecture_c4.md`
+  - `docs/03_arquitectura/database_schema.md`
+  - `docs/03_arquitectura/openapi.yaml`
+  - `docs/03_arquitectura/threat_model_stride.md`
+  - `docs/03_arquitectura/adr/001-stack-tecnologico.md` .. `004-despliegue-estatico-y-cicd.md`
 - `README.md` y `.gitignore` iniciales.

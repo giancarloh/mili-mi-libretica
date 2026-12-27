@@ -1,0 +1,640 @@
+openapi: 3.1.0
+info:
+  title: Mili (Mi Libretica) — Contratos Externos y Esquema de Respaldo Portable
+  version: 1.0.0
+  description: |
+    Mili es una PWA 100% local-first sin backend propio en el MVP.
+    En lugar de inventar endpoints de servidor inexistentes, este contrato OpenAPI 3.1
+    documenta con rigor:
+      1. El endpoint HTTP externo de solo lectura consumido opcionalmente para la tasa BCV (DolarApi Venezuela).
+      2. El probe estático de salud del despliegue (/health.json).
+      3. El esquema formal versionado del archivo RespaldoJSON (v1.0.0) en components/schemas.
+
+servers:
+  - url: https://ve.dolarapi.com
+    description: API pública externa (solo lectura bajo demanda, ADR-003)
+
+paths:
+  /v1/dolares/oficial:
+    get:
+      operationId: getDolarOficialBCV
+      summary: Obtiene la cotización vigente del Dólar Oficial (BCV) en Venezuela
+      description: |
+        Invocado exclusivamente cuando la usuaria pulsa "Actualizar tasa" con conexión a internet.
+        No envía PII ni cookies (NFR-10). Timeout cliente <= 6 s (NFR-09).
+        Los campos numéricos nulos deben tratarse como ausencia de dato, nunca como 0.
+      security: []
+      responses:
+        '200':
+          description: Cotización vigente devuelta en JSON estático
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DolarApiOficialResponse'
+        '404':
+          description: Recurso no disponible o ruta cambiada
+        '429':
+          description: Límite de peticiones excedido en origen
+        '500':
+          description: Error en el proveedor externo
+
+  /health.json:
+    get:
+      operationId: getStaticHealth
+      summary: Verificación estática de salud del despliegue de Mili (en el origen propio de la PWA)
+      servers:
+        - url: https://{mili_host}
+          variables:
+            mili_host:
+              default: localhost:8080
+      responses:
+        '200':
+          description: Artefacto estático publicado y accesible
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, app, version]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  app:
+                    type: string
+                    const: mili-mi-libretica
+                  version:
+                    type: string
+                    examples: ['0.1.0']
+
+components:
+  schemas:
+    DolarApiOficialResponse:
+      type: object
+      required: [fuente, nombre, fechaActualizacion]
+      properties:
+        fuente:
+          type: string
+          examples: ['oficial']
+        nombre:
+          type: string
+          examples: ['Oficial']
+        moneda:
+          type: ['string', 'null']
+          examples: ['USD']
+        compra:
+          type: ['number', 'null']
+          minimum: 0
+        venta:
+          type: ['number', 'null']
+          minimum: 0
+        promedio:
+          type: ['number', 'null']
+          minimum: 0
+        fechaActualizacion:
+          type: string
+          format: date-time
+      additionalProperties: true
+
+    Moneda:
+      type: string
+      enum: [VES, USD]
+
+    TipoTasa:
+      type: string
+      enum: [BCV, PERSONALIZADA]
+
+    TipoMovimiento:
+      type: string
+      enum: [GASTO, INGRESO]
+
+    MetodoPago:
+      type: string
+      enum:
+        - PAGO_MOVIL
+        - EFECTIVO_BS
+        - EFECTIVO_USD
+        - PUNTO_TARJETA
+        - ZELLE_TRANSFERENCIA
+        - BINANCE_USDT
+        - COMPRA_CUOTAS
+
+    OrigenTasa:
+      type: string
+      enum: [MANUAL, API_EXTERNA]
+
+    OrigenMovimiento:
+      type: string
+      enum: [MANUAL, GASTO_FIJO, CUOTA, ABONO_DEUDA, INICIAL_CUOTA]
+
+    ModalidadCiclo:
+      type: string
+      enum: [MENSUAL_CALENDARIO, MENSUAL_CORTE, QUINCENAL]
+
+    Centavos:
+      type: integer
+      minimum: 0
+      description: Monto monetario exacto multiplicado por 100 (RD-02).
+
+    TasaEscala4:
+      type: integer
+      minimum: 1
+      maximum: 10000000000000
+      description: Valor VES por 1 USD multiplicado por 10.000 (RD-02).
+
+    FechaLocal:
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2}$'
+
+    ConfiguracionApp:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - moneda_referencia
+        - tipo_tasa_defecto
+        - modalidad_ciclo
+        - dia_corte
+        - modo_discreto
+        - umbral_dias_respaldo
+        - aviso_vencimiento_dias
+        - actualizada_en
+      properties:
+        id:
+          type: string
+          const: default
+        moneda_referencia:
+          $ref: '#/components/schemas/Moneda'
+        tipo_tasa_defecto:
+          $ref: '#/components/schemas/TipoTasa'
+        modalidad_ciclo:
+          $ref: '#/components/schemas/ModalidadCiclo'
+        dia_corte:
+          type: integer
+          minimum: 1
+          maximum: 28
+        modo_discreto:
+          type: boolean
+        umbral_dias_respaldo:
+          type: integer
+          minimum: 1
+          maximum: 90
+        aviso_vencimiento_dias:
+          type: integer
+          minimum: 0
+          maximum: 30
+        ultima_exportacion_en:
+          type: ['string', 'null']
+          format: date-time
+        actualizada_en:
+          type: string
+          format: date-time
+
+    TasaActiva:
+      type: object
+      additionalProperties: false
+      required: [tipo, valor_escala4, origen, actualizada_en]
+      properties:
+        tipo:
+          $ref: '#/components/schemas/TipoTasa'
+        valor_escala4:
+          $ref: '#/components/schemas/TasaEscala4'
+        origen:
+          $ref: '#/components/schemas/OrigenTasa'
+        fuente_fecha:
+          type: ['string', 'null']
+          format: date-time
+        actualizada_en:
+          type: string
+          format: date-time
+
+    RegistroHistorialTasa:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, valor_escala4, origen, registrada_en]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        tipo:
+          $ref: '#/components/schemas/TipoTasa'
+        valor_escala4:
+          $ref: '#/components/schemas/TasaEscala4'
+        origen:
+          $ref: '#/components/schemas/OrigenTasa'
+        registrada_en:
+          type: string
+          format: date-time
+
+    Categoria:
+      type: object
+      additionalProperties: false
+      required: [id, nombre, tipo, es_sistema, archivada, orden]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 50
+        tipo:
+          $ref: '#/components/schemas/TipoMovimiento'
+        es_sistema:
+          type: boolean
+        archivada:
+          type: boolean
+        orden:
+          type: integer
+          minimum: 0
+
+    PresupuestoCiclo:
+      type: object
+      additionalProperties: false
+      required: [id, ciclo_clave, moneda_referencia, actualizado_en]
+      properties:
+        id:
+          type: string
+        ciclo_clave:
+          type: string
+        presupuesto_global_centavos:
+          type: ['integer', 'null']
+          minimum: 0
+        moneda_referencia:
+          $ref: '#/components/schemas/Moneda'
+        actualizado_en:
+          type: string
+          format: date-time
+
+    TopeCategoria:
+      type: object
+      additionalProperties: false
+      required: [id, ciclo_clave, categoria_id, tope_centavos, moneda_referencia]
+      properties:
+        id:
+          type: string
+        ciclo_clave:
+          type: string
+        categoria_id:
+          type: string
+        tope_centavos:
+          $ref: '#/components/schemas/Centavos'
+        moneda_referencia:
+          $ref: '#/components/schemas/Moneda'
+
+    Movimiento:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - tipo
+        - fecha
+        - categoria_id
+        - metodo_pago
+        - monto_original_centavos
+        - moneda_original
+        - tipo_tasa
+        - tasa_aplicada_escala4
+        - monto_ves_centavos
+        - monto_usd_centavos
+        - nota
+        - origen_tipo
+        - creado_en
+        - actualizado_en
+      properties:
+        id:
+          type: string
+        tipo:
+          $ref: '#/components/schemas/TipoMovimiento'
+        fecha:
+          $ref: '#/components/schemas/FechaLocal'
+        categoria_id:
+          type: string
+        metodo_pago:
+          $ref: '#/components/schemas/MetodoPago'
+        monto_original_centavos:
+          type: integer
+          minimum: 1
+        moneda_original:
+          $ref: '#/components/schemas/Moneda'
+        tipo_tasa:
+          $ref: '#/components/schemas/TipoTasa'
+        tasa_aplicada_escala4:
+          $ref: '#/components/schemas/TasaEscala4'
+        monto_ves_centavos:
+          $ref: '#/components/schemas/Centavos'
+        monto_usd_centavos:
+          $ref: '#/components/schemas/Centavos'
+        nota:
+          type: string
+          maxLength: 240
+        origen_tipo:
+          $ref: '#/components/schemas/OrigenMovimiento'
+        origen_id:
+          type: ['string', 'null']
+        creado_en:
+          type: string
+          format: date-time
+        actualizado_en:
+          type: string
+          format: date-time
+
+    GastoFijoRecurrente:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - concepto
+        - categoria_id
+        - dia_vencimiento
+        - frecuencia
+        - monto_estimado_centavos
+        - moneda_estimada
+        - metodo_pago_sugerido
+        - activo
+        - creado_en
+      properties:
+        id:
+          type: string
+        concepto:
+          type: string
+          minLength: 1
+          maxLength: 80
+        categoria_id:
+          type: string
+        dia_vencimiento:
+          type: integer
+          minimum: 1
+          maximum: 31
+        frecuencia:
+          type: string
+          enum: [MENSUAL, QUINCENAL]
+        monto_estimado_centavos:
+          type: integer
+          minimum: 1
+        moneda_estimada:
+          $ref: '#/components/schemas/Moneda'
+        metodo_pago_sugerido:
+          $ref: '#/components/schemas/MetodoPago'
+        activo:
+          type: boolean
+        creado_en:
+          type: string
+          format: date-time
+
+    InstanciaGastoFijo:
+      type: object
+      additionalProperties: false
+      required: [id, gasto_fijo_id, ciclo_clave, fecha_vencimiento, estado]
+      properties:
+        id:
+          type: string
+        gasto_fijo_id:
+          type: string
+        ciclo_clave:
+          type: string
+        fecha_vencimiento:
+          $ref: '#/components/schemas/FechaLocal'
+        estado:
+          type: string
+          enum: [POR_CONFIRMAR, PAGADO, OMITIDO]
+        movimiento_id:
+          type: ['string', 'null']
+
+    CompraEnCuotas:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - concepto
+        - categoria_id
+        - fecha_compra
+        - moneda_anclaje
+        - monto_total_centavos
+        - monto_inicial_centavos
+        - cantidad_cuotas
+        - frecuencia_dias
+        - creado_en
+      properties:
+        id:
+          type: string
+        concepto:
+          type: string
+          minLength: 1
+          maxLength: 80
+        categoria_id:
+          type: string
+        fecha_compra:
+          $ref: '#/components/schemas/FechaLocal'
+        moneda_anclaje:
+          $ref: '#/components/schemas/Moneda'
+        monto_total_centavos:
+          type: integer
+          minimum: 1
+        monto_inicial_centavos:
+          $ref: '#/components/schemas/Centavos'
+        cantidad_cuotas:
+          type: integer
+          minimum: 1
+          maximum: 24
+        frecuencia_dias:
+          type: integer
+          minimum: 1
+          maximum: 90
+        movimiento_inicial_id:
+          type: ['string', 'null']
+        creado_en:
+          type: string
+          format: date-time
+
+    Cuota:
+      type: object
+      additionalProperties: false
+      required: [id, compra_cuotas_id, numero, fecha_vencimiento, monto_centavos, moneda_anclaje, estado]
+      properties:
+        id:
+          type: string
+        compra_cuotas_id:
+          type: string
+        numero:
+          type: integer
+          minimum: 1
+          maximum: 24
+        fecha_vencimiento:
+          $ref: '#/components/schemas/FechaLocal'
+        monto_centavos:
+          type: integer
+          minimum: 1
+        moneda_anclaje:
+          $ref: '#/components/schemas/Moneda'
+        estado:
+          type: string
+          enum: [PENDIENTE, PAGADA]
+        movimiento_id:
+          type: ['string', 'null']
+
+    DeudaFiado:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - direccion
+        - contraparte
+        - concepto
+        - moneda_anclaje
+        - monto_original_centavos
+        - saldo_pendiente_centavos
+        - estado
+        - creado_en
+      properties:
+        id:
+          type: string
+        direccion:
+          type: string
+          enum: [DEBO, ME_DEBEN]
+        contraparte:
+          type: string
+          minLength: 1
+          maxLength: 80
+        concepto:
+          type: string
+          minLength: 1
+          maxLength: 120
+        moneda_anclaje:
+          $ref: '#/components/schemas/Moneda'
+        monto_original_centavos:
+          type: integer
+          minimum: 1
+        saldo_pendiente_centavos:
+          $ref: '#/components/schemas/Centavos'
+        fecha_objetivo:
+          type: ['string', 'null']
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        estado:
+          type: string
+          enum: [PENDIENTE, PARCIAL, SALDADA]
+        creado_en:
+          type: string
+          format: date-time
+
+    AbonoDeuda:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - deuda_id
+        - fecha
+        - monto_pagado_centavos
+        - moneda_pagada
+        - tipo_tasa
+        - tasa_aplicada_escala4
+        - equivalente_anclaje_centavos
+        - movimiento_id
+        - creado_en
+      properties:
+        id:
+          type: string
+        deuda_id:
+          type: string
+        fecha:
+          $ref: '#/components/schemas/FechaLocal'
+        monto_pagado_centavos:
+          type: integer
+          minimum: 1
+        moneda_pagada:
+          $ref: '#/components/schemas/Moneda'
+        tipo_tasa:
+          $ref: '#/components/schemas/TipoTasa'
+        tasa_aplicada_escala4:
+          $ref: '#/components/schemas/TasaEscala4'
+        equivalente_anclaje_centavos:
+          type: integer
+          minimum: 1
+        movimiento_id:
+          type: string
+        creado_en:
+          type: string
+          format: date-time
+
+    RespaldoJSON:
+      type: object
+      additionalProperties: false
+      required: [app, schema_version, exported_at, data]
+      properties:
+        app:
+          type: string
+          const: mili-mi-libretica
+        schema_version:
+          type: string
+          pattern: '^\d+\.\d+\.\d+$'
+          examples: ['1.0.0']
+        exported_at:
+          type: string
+          format: date-time
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - configuracion_app
+            - tasas_activas
+            - historial_tasas
+            - categorias
+            - presupuestos_ciclo
+            - topes_categoria
+            - movimientos
+            - gastos_fijos
+            - instancias_gastos_fijos
+            - compras_cuotas
+            - cuotas
+            - deudas_fiado
+            - abonos_deuda
+          properties:
+            configuracion_app:
+              $ref: '#/components/schemas/ConfiguracionApp'
+            tasas_activas:
+              type: array
+              items:
+                $ref: '#/components/schemas/TasaActiva'
+            historial_tasas:
+              type: array
+              items:
+                $ref: '#/components/schemas/RegistroHistorialTasa'
+            categorias:
+              type: array
+              items:
+                $ref: '#/components/schemas/Categoria'
+            presupuestos_ciclo:
+              type: array
+              items:
+                $ref: '#/components/schemas/PresupuestoCiclo'
+            topes_categoria:
+              type: array
+              items:
+                $ref: '#/components/schemas/TopeCategoria'
+            movimientos:
+              type: array
+              items:
+                $ref: '#/components/schemas/Movimiento'
+            gastos_fijos:
+              type: array
+              items:
+                $ref: '#/components/schemas/GastoFijoRecurrente'
+            instancias_gastos_fijos:
+              type: array
+              items:
+                $ref: '#/components/schemas/InstanciaGastoFijo'
+            compras_cuotas:
+              type: array
+              items:
+                $ref: '#/components/schemas/CompraEnCuotas'
+            cuotas:
+              type: array
+              items:
+                $ref: '#/components/schemas/Cuota'
+            deudas_fiado:
+              type: array
+              items:
+                $ref: '#/components/schemas/DeudaFiado'
+            abonos_deuda:
+              type: array
+              items:
+                $ref: '#/components/schemas/AbonoDeuda'
